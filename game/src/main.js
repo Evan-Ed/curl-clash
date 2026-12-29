@@ -18,7 +18,12 @@
 // announces its strategy in a compact status strip under the scoreboard.
 // Every stone that comes to rest gets a small Shot Analysis card — shot type,
 // distance to the button in centimetres, current rank and outcome — with its
-// trajectory replayed as a fine line. The presentation is deliberately
+// trajectory replayed as a fine line. While you aim, Shot Odds runs a Monte
+// Carlo of the throw (small weight, line and curl errors through the real
+// physics, collisions included) and paints the landing cloud on the ice with
+// the percentage that finishes in the house and in scoring position; once a
+// stone stops, measurement lines from the button mark the stones that lie.
+// The presentation is deliberately
 // restrained: large-scale ice lighting instead of sparkle, granite stones
 // with elliptical contact shadows, a broadcast scoreboard with a three-end
 // scorecard, and overlays that never cover the ice or its markings.
@@ -86,6 +91,7 @@ let lastShot = null; // {team, type, stone, path:[{x,y}]} for Shot Analysis
 let analysis = null; // {team, type, distCm, rank, outcome, path, until}
 let aiCallout = null; // {text, until} broadcast strategy graphic
 let releaseFlash = null; // {x, y, until} bright ring as a stone leaves the hack
+let oddsCache = null; // {key, at, ms, points, inHouse, scoring, medianCm} Shot Odds
 
 function say(text) {
   message = text;
@@ -117,7 +123,7 @@ function clack(strength) {
   beep(120 + strength * 160, 0.07, clamp(0.05 + strength * 0.16, 0, 0.22), 'triangle');
 }
 
-// --- match flow ---------------------------------------------------------------
+// === rules & match flow =======================================================
 function resetMatch() {
   score = { you: 0, ai: 0 };
   endScores = [];
@@ -228,17 +234,9 @@ function liveStones() {
 }
 function scoreEnd() {
   const live = liveStones();
-  const best = { you: Infinity, ai: Infinity };
-  for (const s of live) best[s.team] = Math.min(best[s.team], dist(s, HOUSE));
-  let winner = null;
-  let points = 0;
-  if (best.you < best.ai) {
-    winner = 'you';
-    points = live.filter((s) => s.team === 'you' && dist(s, HOUSE) < best.ai).length;
-  } else if (best.ai < best.you) {
-    winner = 'ai';
-    points = live.filter((s) => s.team === 'ai' && dist(s, HOUSE) < best.you).length;
-  }
+  const lying = scoringStones();
+  const winner = lying.team;
+  const points = lying.stones.length;
   endScores[endNo - 1] = {
     you: winner === 'you' ? points : 0,
     ai: winner === 'ai' ? points : 0,
@@ -269,7 +267,74 @@ function scoreEnd() {
   endTimer = setTimeout(startEnd, 2700);
 }
 
-// --- the AI skip --------------------------------------------------------------
+// === scoring ==================================================================
+// Who lies, and by how many: the live stones of the closest team that beat
+// the opponent's best. Shared by scoreEnd, the measurement lines and the
+// Shot Odds grading so every graphic agrees with the rules.
+function scoringStones() {
+  const live = liveStones();
+  const best = { you: Infinity, ai: Infinity };
+  for (const s of live) best[s.team] = Math.min(best[s.team], dist(s, HOUSE));
+  if (best.you === best.ai) return { team: null, stones: [] };
+  const team = best.you < best.ai ? 'you' : 'ai';
+  const oppBest = team === 'you' ? best.ai : best.you;
+  return { team, stones: live.filter((s) => s.team === team && dist(s, HOUSE) < oppBest) };
+}
+// Broadcast measurement graphic: a line from the button to every stone that
+// currently lies, a gold ring on each, and a YOU LIE n / AI LIES n tag in the
+// quiet band above the house. Shown once a stone stops and at the end, never
+// while aiming — the ice belongs to the shot in that phase.
+function drawScoringLines() {
+  const { team, stones: lying } = scoringStones();
+  if (!team || !lying.length) return;
+  ctx.save();
+  for (const s of lying) {
+    ctx.beginPath();
+    ctx.moveTo(HOUSE.x, HOUSE.y);
+    ctx.lineTo(s.x, s.y);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+    ctx.strokeStyle = team === 'you' ? 'rgba(227,63,46,0.9)' : 'rgba(214,158,4,0.95)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, STONE_R + 5, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,211,77,0.95)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(HOUSE.x, HOUSE.y, 6, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffd34d';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(18,58,92,0.8)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  const label = team === 'you' ? `YOU LIE ${lying.length}` : `AI LIES ${lying.length}`;
+  ctx.font = '800 15px system-ui, sans-serif';
+  const w = ctx.measureText(label).width + 40;
+  const x = HOUSE.x - w / 2;
+  const y = SHEET.top + 18;
+  roundRect(x, y, w, 28, 14);
+  ctx.fillStyle = 'rgba(6,24,43,0.85)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,211,77,0.75)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + 16, y + 14, 5, 0, Math.PI * 2);
+  ctx.fillStyle = TEAMS[team].color;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#ffd34d';
+  ctx.fillText(label, x + 27, y + 19.5);
+  ctx.restore();
+}
+
+// === AI skip ==================================================================
 function aiThrow() {
   if (gameOver || turn !== 'ai' || thrown.ai >= STONES_PER_END) return;
   const mine = stones.filter((s) => s.team === 'ai' && !s.out);
@@ -320,7 +385,7 @@ function aiThrow() {
   throwStone('ai', angle, speedFor(dist({ x: tx, y: ty }, HACK), extra), gauss() * 0.55, type);
 }
 
-// --- physics ------------------------------------------------------------------
+// === physics ==================================================================
 function physics(dt) {
   let anyMoving = false;
   for (const s of stones) {
@@ -398,7 +463,7 @@ function physics(dt) {
   if (moving && !anyMoving) afterThrow();
 }
 
-// --- drawing ------------------------------------------------------------------
+// === rendering ================================================================
 function roundRect(x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -662,6 +727,13 @@ function drawStone(s) {
   ctx.lineWidth = 3;
   ctx.stroke();
   // Metallic rim: conic sweep of steel tones where the browser supports it.
+  // Pale halo plus a dark outline: a red stone on the red ring (or yellow on
+  // the button) must never dissolve into the paint beneath it.
+  ctx.beginPath();
+  ctx.arc(0, 0, STONE_R + 1.6, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
   ctx.beginPath();
   ctx.arc(0, 0, STONE_R, 0, Math.PI * 2);
   if (ctx.createConicGradient) {
@@ -677,8 +749,8 @@ function drawStone(s) {
     ctx.fillStyle = '#c3d2e0';
   }
   ctx.fill();
-  ctx.strokeStyle = 'rgba(34,60,88,0.65)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(22,42,64,0.9)';
+  ctx.lineWidth = 2;
   ctx.stroke();
   // Dark groove separates the polished metal rim from the granite centre.
   ctx.beginPath();
@@ -689,10 +761,10 @@ function drawStone(s) {
   // Granite body: blue-grey stone, clearly duller than the rim, lit from the
   // upper left like everything else on the sheet.
   const body = ctx.createRadialGradient(-8, -9, 2, 0, 0, STONE_R * 0.84);
-  body.addColorStop(0, '#eef3f8');
-  body.addColorStop(0.5, '#c9d6e2');
-  body.addColorStop(0.85, '#9db2c5');
-  body.addColorStop(1, '#7e96ad');
+  body.addColorStop(0, '#d7dee6');
+  body.addColorStop(0.5, '#a7b4c2');
+  body.addColorStop(0.85, '#7d8fa1');
+  body.addColorStop(1, '#5d7185');
   ctx.beginPath();
   ctx.arc(0, 0, STONE_R * 0.84, 0, Math.PI * 2);
   ctx.fillStyle = body;
@@ -701,25 +773,26 @@ function drawStone(s) {
   // offsets, turned with the stone, so the texture belongs to the stone.
   ctx.save();
   ctx.rotate(s.spin || 0);
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 64; i++) {
     const a = i * 2.39996; // golden-angle scatter
-    const r = STONE_R * (0.66 + ((i * 37) % 10) / 10 * 0.15);
+    const r = STONE_R * (0.60 + ((i * 37) % 10) / 10 * 0.21);
     ctx.beginPath();
-    ctx.arc(Math.cos(a) * r, Math.sin(a) * r, 0.8 + ((i * 13) % 3) * 0.45, 0, Math.PI * 2);
-    ctx.fillStyle = i % 3 ? 'rgba(70,92,116,0.4)' : 'rgba(255,255,255,0.55)';
+    ctx.arc(Math.cos(a) * r, Math.sin(a) * r, 0.8 + ((i * 13) % 3) * 0.55, 0, Math.PI * 2);
+    ctx.fillStyle = i % 3 ? 'rgba(38,52,68,0.55)' : 'rgba(240,245,250,0.6)';
     ctx.fill();
   }
   ctx.restore();
   // Coloured top plate under the handle.
-  const plate = ctx.createRadialGradient(-5, -6, 2, 0, 0, STONE_R * 0.62);
+  const plate = ctx.createRadialGradient(-5, -6, 2, 0, 0, STONE_R * 0.7);
   plate.addColorStop(0, team.light);
   plate.addColorStop(0.55, team.color);
   plate.addColorStop(1, team.dark);
   ctx.beginPath();
-  ctx.arc(0, 0, STONE_R * 0.62, 0, Math.PI * 2);
+  ctx.arc(0, 0, STONE_R * 0.7, 0, Math.PI * 2);
   ctx.fillStyle = plate;
   ctx.fill();
   ctx.strokeStyle = team.dark;
+  ctx.lineWidth = 1.6;
   ctx.stroke();
   // Handle with real geometry: two posts rise from the plate and carry the
   // grip bar, so it reads as a handle you could pick up, not a stripe.
@@ -740,17 +813,18 @@ function drawStone(s) {
     ctx.lineWidth = 0.8;
     ctx.stroke();
   }
+  // Saturated team-colour grip: the handle cap is the stone's identity.
   const handle = ctx.createLinearGradient(0, -7, 0, 3);
-  handle.addColorStop(0, '#ffffff');
-  handle.addColorStop(0.45, '#eef3f8');
-  handle.addColorStop(1, '#a9bccd');
+  handle.addColorStop(0, team.light);
+  handle.addColorStop(0.45, team.color);
+  handle.addColorStop(1, team.dark);
   ctx.fillStyle = handle;
   roundRect(-STONE_R * 0.58, -7, STONE_R * 1.16, 9.5, 4.75);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(70,95,120,0.55)';
+  ctx.strokeStyle = team.dark;
   ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
   roundRect(-STONE_R * 0.5, -6.2, STONE_R, 2.4, 1.2);
   ctx.fill();
   ctx.restore();
@@ -795,12 +869,165 @@ function predictPoints(curlValue, speed) {
   }
   return points;
 }
+// === Shot Odds (Monte Carlo) ==================================================
+// The signature graphic: while you aim or charge, run the throw through the
+// real physics 96 times with small human errors in weight, line and curl —
+// collisions with the stones already in play included — and paint where the
+// stone finishes. Gold dots lie, red dots are in the house, grey dots miss.
+// Recomputed at most every 140 ms and only when the shot actually changed,
+// so aiming stays at full frame rate.
+function simulateThrow(angle, speed, curlValue) {
+  const sim = stones.filter((s) => !s.out)
+    .map((s) => ({ x: s.x, y: s.y, vx: 0, vy: 0, curl: s.curl || 0, team: s.team, out: false }));
+  const me = {
+    x: HACK.x, y: HACK.y,
+    vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+    curl: curlValue, team: 'you', out: false,
+  };
+  sim.push(me);
+  const dt = 0.075;
+  for (let step = 0; step < 160; step++) {
+    let anyMoving = false;
+    for (const s of sim) {
+      if (s.out) continue;
+      const v = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
+      if (v < 3) { s.vx = 0; s.vy = 0; continue; }
+      anyMoving = true;
+      const bend = s.curl * 30 * (1 - Math.min(v / 320, 1));
+      s.vx += (-s.vy / v) * bend * dt;
+      s.vy += (s.vx / v) * bend * dt;
+      const next = Math.max(0, v - FRICTION * dt);
+      if (next === 0) { s.vx = 0; s.vy = 0; } else { s.vx *= next / v; s.vy *= next / v; }
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      if (s.y < SHEET.top + STONE_R) { s.y = SHEET.top + STONE_R; s.vy = Math.abs(s.vy) * 0.5; }
+      if (s.y > SHEET.bottom - STONE_R) { s.y = SHEET.bottom - STONE_R; s.vy = -Math.abs(s.vy) * 0.5; }
+      if (s.x > SHEET.right - 6 || s.x < SHEET.left + 6) { s.out = true; s.vx = 0; s.vy = 0; }
+    }
+    for (let i = 0; i < sim.length; i++) {
+      for (let j = i + 1; j < sim.length; j++) {
+        const a = sim[i];
+        const b = sim[j];
+        if (a.out || b.out) continue;
+        if (a.vx === 0 && a.vy === 0 && b.vx === 0 && b.vy === 0) continue;
+        const dx = b.x - a.x;
+        if (dx > STONE_R * 2 || dx < -STONE_R * 2) continue;
+        const dy = b.y - a.y;
+        if (dy > STONE_R * 2 || dy < -STONE_R * 2) continue;
+        const d = Math.hypot(dx, dy);
+        if (d === 0 || d >= STONE_R * 2) continue;
+        const nx = dx / d;
+        const ny = dy / d;
+        const overlap = (STONE_R * 2 - d) / 2;
+        a.x -= nx * overlap; a.y -= ny * overlap;
+        b.x += nx * overlap; b.y += ny * overlap;
+        const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (vn < 0) {
+          const impulse = -vn * 0.92;
+          a.vx -= impulse * nx; a.vy -= impulse * ny;
+          b.vx += impulse * nx; b.vy += impulse * ny;
+        }
+      }
+    }
+    if (!anyMoving) break;
+  }
+  const oppBest = Math.min(...sim
+    .filter((s) => s.team === 'ai' && !s.out)
+    .map((s) => dist(s, HOUSE)), Infinity);
+  const d = dist(me, HOUSE);
+  return {
+    x: me.x, y: me.y, d,
+    inHouse: !me.out && d <= RINGS[0] + STONE_R,
+    scoring: !me.out && d <= RINGS[0] + STONE_R && d < oppBest,
+  };
+}
+function shotOdds(speed) {
+  const angle = Math.atan2(aim.y - HACK.y, aim.x - HACK.x);
+  const key = [
+    Math.round(aim.x / 4), Math.round(aim.y / 4),
+    Math.round(curl * 50), Math.round(speed / 2),
+    stones.map((s) => `${Math.round(s.x)},${Math.round(s.y)}`).join(';'),
+  ].join('|');
+  const now = performance.now();
+  if (oddsCache && (oddsCache.key === key || now - oddsCache.at < 140)) return oddsCache;
+  const t0 = performance.now();
+  const points = [];
+  let inHouse = 0;
+  let scoring = 0;
+  const dists = [];
+  for (let i = 0; i < 96; i++) {
+    // Human error in weight, line and curl (gauss() is centred, sd ~1/3).
+    const g = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+    const r = simulateThrow(
+      angle + g() * 0.022,
+      speed * (1 + g() * 0.065),
+      curl + g() * 0.28,
+    );
+    points.push(r);
+    if (r.inHouse) inHouse += 1;
+    if (r.scoring) scoring += 1;
+    dists.push(r.d);
+  }
+  dists.sort((a, b) => a - b);
+  oddsCache = {
+    key, at: now, ms: performance.now() - t0, points,
+    inHouse: Math.round(inHouse / points.length * 100),
+    scoring: Math.round(scoring / points.length * 100),
+    medianCm: Math.round(dists[Math.floor(dists.length / 2)] * 183 / RINGS[0]),
+  };
+  return oddsCache;
+}
+function drawShotOdds(speed) {
+  const odds = shotOdds(speed);
+  ctx.save();
+  // Landing cloud first, under the aim line: gold lies, red is in, grey misses.
+  for (const p of odds.points) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.scoring ? 3.4 : 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = p.scoring ? 'rgba(255,183,5,0.85)'
+      : p.inHouse ? 'rgba(227,63,46,0.55)' : 'rgba(90,120,150,0.4)';
+    ctx.fill();
+    if (p.scoring) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+  }
+  // Broadcast odds panel in the sheet's quiet upper-left, clear of the line.
+  const x = 62;
+  const y = 500;
+  const w = 398;
+  const h = 66;
+  roundRect(x, y, w, h, 13);
+  ctx.fillStyle = 'rgba(6,24,43,0.86)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,211,77,0.7)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.font = '800 11px system-ui, sans-serif';
+  ctx.fillStyle = '#ffd34d';
+  ctx.fillText('SHOT ODDS · 96 SIMS', x + 16, y + 21);
+  ctx.font = '800 21px system-ui, sans-serif';
+  ctx.fillStyle = '#eaf4ff';
+  ctx.fillText(`${odds.inHouse}% IN HOUSE`, x + 16, y + 48);
+  const w1 = ctx.measureText(`${odds.inHouse}% IN HOUSE`).width;
+  ctx.fillStyle = 'rgba(234,244,255,0.45)';
+  ctx.fillText('·', x + 24 + w1, y + 48);
+  ctx.fillStyle = '#ffd34d';
+  ctx.fillText(`${odds.scoring}% SCORING`, x + 42 + w1, y + 48);
+  ctx.font = '600 12px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(234,244,255,0.72)';
+  const median = `median ${odds.medianCm} cm`;
+  ctx.fillText(median, x + w - 16 - ctx.measureText(median).width, y + 21);
+  ctx.restore();
+}
 function predictPath() {
   // Ghost preview: simulate the throw at the current charge (or a draw weight
   // while just aiming) with the chosen curl, collisions ignored. One fine
   // translucent line in the player's colour, fading toward the endpoint —
   // a broadcast graphic, not a debug overlay.
   const speed = 130 + (charging ? power : 52) / 100 * 330;
+  drawShotOdds(speed);
   const points = predictPoints(curl, speed);
   const end = points[points.length - 1];
   ctx.save();
@@ -1041,7 +1268,8 @@ function drawHud() {
 
   // AI strategy: a compact status strip under the scoreboard, aligned with
   // its right edge — never over the ice, never over the HOG LINE label.
-  if (aiCallout && performance.now() < aiCallout.until) {
+  if (aiCallout && performance.now() < aiCallout.until
+      && (turn === 'ai' || (moving && moving.team === 'ai'))) {
     ctx.font = '600 13.5px system-ui, sans-serif';
     const textW = ctx.measureText(aiCallout.text).width;
     ctx.font = '800 11px system-ui, sans-serif';
@@ -1184,19 +1412,19 @@ function drawHud() {
   ctx.fill();
   // Power meter while charging, above the strip.
   if (charging) {
-    roundRect(440, 640, 400, 16, 8);
+    roundRect(440, 606, 400, 16, 8);
     ctx.fillStyle = 'rgba(6,24,43,0.7)';
     ctx.fill();
     const grad = ctx.createLinearGradient(440, 0, 840, 0);
     grad.addColorStop(0, '#57d977');
     grad.addColorStop(0.6, '#ffd34d');
     grad.addColorStop(1, '#ff5a47');
-    roundRect(440, 640, 400 * power / 100, 16, 8);
+    roundRect(440, 606, 400 * power / 100, 16, 8);
     ctx.fillStyle = grad;
     ctx.fill();
     ctx.fillStyle = '#eaf4ff';
     ctx.font = '700 15px system-ui, sans-serif';
-    ctx.fillText(`${Math.round(power)}%`, 852, 654);
+    ctx.fillText(`${Math.round(power)}%`, 852, 620);
   }
   if (sweeping && moving && moving.team === 'you') {
     // Broom head sweeping in front of the stone.
@@ -1242,7 +1470,7 @@ function drawHud() {
     ctx.textAlign = 'left';
   }
   if (gameOver) {
-    roundRect(390, 268, 500, 190, 22);
+    roundRect(196, 268, 500, 190, 22);
     ctx.fillStyle = 'rgba(6,24,43,0.9)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,211,77,0.85)';
@@ -1251,12 +1479,12 @@ function drawHud() {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffd34d';
     ctx.font = '800 44px system-ui, sans-serif';
-    ctx.fillText(score.you > score.ai ? 'You win!' : score.ai > score.you ? 'AI wins' : 'A draw', W / 2, 340);
+    ctx.fillText(score.you > score.ai ? 'You win!' : score.ai > score.you ? 'AI wins' : 'A draw', 446, 340);
     ctx.fillStyle = '#eaf4ff';
     ctx.font = '700 30px system-ui, sans-serif';
-    ctx.fillText(`Final score  You ${score.you} – ${score.ai} AI`, W / 2, 390);
+    ctx.fillText(`Final score  You ${score.you} – ${score.ai} AI`, 446, 390);
     ctx.font = '500 18px system-ui, sans-serif';
-    ctx.fillText('Press R for a rematch', W / 2, 428);
+    ctx.fillText('Press R for a rematch', 446, 428);
     ctx.textAlign = 'left';
   }
 }
@@ -1293,11 +1521,13 @@ function draw() {
     drawStone({ x: HACK.x, y: HACK.y, team: 'you', spin: curl * 0.7, out: false });
   }
   drawParticles();
+  // Measurement lines belong to the stopped-stone and end phases, not aiming.
+  if (gameOver || (analysis && performance.now() < analysis.until)) drawScoringLines();
   ctx.restore();
   drawHud();
 }
 
-// --- input ----------------------------------------------------------------------
+// === input ====================================================================
 function pointerPos(event) {
   const rect = canvas.getBoundingClientRect();
   return {
@@ -1354,13 +1584,16 @@ function shotScene(name) {
     hammer = 'ai';
     turn = 'you';
     busy = false;
-    place('you', HOUSE.x - 34, HOUSE.y - 22, 0.6);
-    place('ai', HOUSE.x + 58, HOUSE.y + 40, -0.4);
-    place('you', HOUSE.x - 196, HOUSE.y + 6, 0.2); // guard
-    place('ai', HOUSE.x - 88, HOUSE.y - 74, 0.9);
+    place('you', HOUSE.x + 8, HOUSE.y - 48, 0.6);
+    place('ai', HOUSE.x + 38, HOUSE.y + 27, -0.4);
+    place('you', HOUSE.x - 198, HOUSE.y + 66, 0.2); // guard
+    place('ai', HOUSE.x - 84, HOUSE.y - 70, 0.9);
     thrown = { you: 2, ai: 2 };
-    aim = { x: HOUSE.x - 10, y: HOUSE.y + 8 };
+    aim = { x: HOUSE.x - 6, y: HOUSE.y - 44 };
     curl = 0.35;
+    // Frozen mid-charge at draw weight: power meter up, Shot Odds cloud live.
+    charging = true;
+    power = 57;
     say('Your throw. Aim with the mouse, hold to charge, release to deliver.');
   } else if (name === 'play') {
     score = { you: 2, ai: 2 };
@@ -1368,11 +1601,15 @@ function shotScene(name) {
     endNo = 3;
     hammer = 'you';
     turn = 'you';
+    // A crowded house in the last end: you lie one, AI sits second and
+    // third, guards from both sides, your hammer stone still to come.
     place('you', HOUSE.x - 26, HOUSE.y + 18, 0.8);
     place('ai', HOUSE.x + 44, HOUSE.y - 30, -0.7);
-    place('ai', HOUSE.x - 150, HOUSE.y - 58, 0.3);
-    place('you', HOUSE.x - 210, HOUSE.y + 44, -0.2);
-    thrown = { you: 3, ai: 2 };
+    place('ai', HOUSE.x - 92, HOUSE.y - 78, 0.3);
+    place('you', HOUSE.x - 212, HOUSE.y + 46, -0.2); // your guard
+    place('ai', HOUSE.x - 176, HOUSE.y - 74, 1.1); // AI guard
+    place('ai', HOUSE.x + 86, HOUSE.y + 62, -1.2);
+    thrown = { you: 4, ai: 4 }; // hammer stone sliding, none left
     // Your last stone is sliding in, broom down, brush trail behind it.
     const slider = { x: 640, y: 404, vx: 150, vy: -4, curl: 0.3, team: 'you', spin: 1.2, out: false };
     stones.push(slider);
@@ -1400,18 +1637,19 @@ function shotScene(name) {
       shownAt: performance.now() - 1000,
       until: performance.now() + 60000,
     };
-    aiCallout = { text: 'Drawing to the button', until: performance.now() + 60000 };
-    say('Sweep! Hold S to stretch the draw onto the button.');
+    // Phase UI: no AI strip on your stone — the scoring lines carry the frame.
+    say('Sweep! Hold S to stretch the hammer stone onto the button.');
   } else if (name === 'end') {
     score = { you: 5, ai: 3 };
-    endScores = [{ you: 2, ai: 0 }, { you: 0, ai: 2 }, { you: 3, ai: 1 }];
+    endScores = [{ you: 2, ai: 0 }, { you: 0, ai: 3 }, { you: 3, ai: 0 }];
     endNo = 3;
     hammer = 'ai';
     turn = 'ai';
+    // You lie three: measurement lines run to all three red stones.
     place('you', HOUSE.x - 16, HOUSE.y - 10, 0.5);
     place('you', HOUSE.x + 52, HOUSE.y + 34, -0.6);
+    place('you', HOUSE.x - 64, HOUSE.y + 60, 0.1);
     place('ai', HOUSE.x + 96, HOUSE.y - 58, 0.9);
-    place('you', HOUSE.x - 120, HOUSE.y + 66, 0.1);
     place('ai', HOUSE.x - 64, HOUSE.y - 96, -0.3);
     thrown = { you: 4, ai: 4 };
     gameOver = true;
@@ -1425,7 +1663,7 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min((now - last) / 1000, 0.033);
   last = now;
-  if (charging) {
+  if (charging && !params.get('shot')) {
     power += powerDir * dt * 82;
     if (power >= 100) { power = 100; powerDir = -1; }
     if (power <= 0) { power = 0; powerDir = 1; }
@@ -1456,4 +1694,5 @@ window.__curlClash = {
   get power() { return power; },
   get charging() { return charging; },
   get endScores() { return endScores; },
+  get shotOdds() { return oddsCache; },
 };
