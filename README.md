@@ -55,12 +55,12 @@ canvas — still no assets.
 While you aim or charge, **Shot Odds** runs the throw through the game's
 own physics 96 times with small human errors in weight, line and curl —
 collisions with the stones already in play included — and paints the
-landing cloud on the ice: gold dots lie, red dots finish in the house,
+landing cloud on the ice: gold dots count, red dots finish in the house,
 grey dots miss. The panel reports the percentage in the house, the
 percentage in scoring position and the median distance from the button,
 recomputed on a throttle so aiming stays smooth. Once a stone stops,
 broadcast measurement lines run from the button to every stone that
-currently lies, with a YOU LIE n / AI LIES n tag; the AI strategy strip
+currently counts, with a YOU COUNT n / AI COUNTS n tag; the AI strategy strip
 only appears on the AI's turn, and the analysis card only after a stone
 rests, so each phase of the game owns exactly one graphic. Stones are
 speckled granite with a saturated team-colour handle cap and a pale halo
