@@ -50,6 +50,27 @@ aim line is one fine translucent stroke fading to a ghost-stone endpoint,
 with a faint straight-line reference showing the curl. All procedural
 canvas — still no assets.
 
+## Shot Odds and measurement lines
+
+While you aim or charge, **Shot Odds** runs the throw through the game's
+own physics 96 times with small human errors in weight, line and curl —
+collisions with the stones already in play included — and paints the
+landing cloud on the ice: gold dots lie, red dots finish in the house,
+grey dots miss. The panel reports the percentage in the house, the
+percentage in scoring position and the median distance from the button,
+recomputed on a throttle so aiming stays smooth. Once a stone stops,
+broadcast measurement lines run from the button to every stone that
+currently lies, with a YOU LIE n / AI LIES n tag; the AI strategy strip
+only appears on the AI's turn, and the analysis card only after a stone
+rests, so each phase of the game owns exactly one graphic. Stones are
+speckled granite with a saturated team-colour handle cap and a pale halo
+outline, so a red stone never disappears into the red ring.
+
+Rules note: this is the short duel rule set — four stones each, three
+ends, closest-stone scoring, hammer to the loser of the end. The
+free-guard-zone protection for the first five stones is not modelled;
+guards can be taken out at any time.
+
 ## Layout
 
 - `main.ts` — hands the entry in: copies `game/` and `screenshots/` to the
