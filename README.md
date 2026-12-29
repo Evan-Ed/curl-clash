@@ -1,0 +1,45 @@
+# Curl Clash
+
+A complete top-down curling game against an AI skip, built for the make.fun
+"Make the best curling game" bounty. You throw red, the AI throws yellow:
+four stones each, three ends, real curling scoring (only the closest stone's
+team scores, one point per stone closer than the opponent's best) and the
+hammer passing to the loser of each end.
+
+## Play
+
+Serve the game folder with any static server, or use the bundled one:
+
+```sh
+node serve.ts        # then open http://localhost:8080
+```
+
+No build step, no assets, no network requests — it plays offline in a
+desktop browser.
+
+## Controls
+
+- **Mouse move** — aim (dotted line and ghost stone preview the shot)
+- **Hold mouse / Space, release** — charge the weight and throw
+- **A / D or arrow keys** — set the curl; the stone bends more as it slows
+- **Hold S / Shift** — sweep while your stone slides: farther, straighter,
+  with a brush trail on the ice
+- **R** — restart, **M** — mute
+
+## The AI skip
+
+The AI reads the house like a player: draws to the button, guards a shot
+stone, freezes onto yours, or calls a takeout when you sit shot.
+
+## Layout
+
+- `main.ts` — hands the entry in: copies `game/` and `screenshots/` to the
+  output and writes `dossier.json` with the vendored make.fun library
+- `vendor/makefun-game.ts` — the kit's library, unchanged
+- `game/` — the static game (`index.html` + `src/main.js`, canvas + WebAudio)
+- `screenshots/` — real renders of the game (`?shot=start|play|end`)
+- `shots.json` — the screenshot scenes
+
+## License
+
+MIT — see `LICENSE`.
