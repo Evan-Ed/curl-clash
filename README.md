@@ -33,7 +33,17 @@ desktop browser.
 ## The AI skip
 
 The AI reads the house like a player: draws to the button, guards a shot
-stone, freezes onto yours, or calls a takeout when you sit shot.
+stone, freezes onto yours, or calls a takeout when you sit shot — and a
+broadcast-style AI STRATEGY graphic announces every call.
+
+## Presentation
+
+Premium textured ice with skate marks and sparkle, metallic-rimmed stones
+with glossy handles, a broadcast scoreboard with a three-end scorecard,
+impact spray and screen shake scaled to each collision, sweeping spray,
+and a Shot Analysis card after every stone: shot type, distance to the
+button in centimetres, current rank and outcome, with the trajectory
+replayed as a glowing line. All procedural canvas — still no assets.
 
 ## Layout
 
