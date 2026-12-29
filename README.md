@@ -42,9 +42,11 @@ Restrained broadcast presentation: large-scale arena lighting over the ice
 (bright centre, blue edge vignette, faint scrape and sweep marks — no
 sparkle), granite stones with metal rims, handle posts and elliptical
 contact shadows, a compact scoreboard with a three-end scorecard, hammer
-marker and highlighted current end, and overlays that stay off the ice —
-the AI strategy sits in a status strip under the scoreboard and the Shot
-Analysis card (shot type, distance to the button in centimetres, rank and
+marker and highlighted current end — team colours matched to the stones
+throughout (coral red for you, gold yellow for the AI) — and overlays
+that stay off the ice —
+the AI strategy sits in a status strip under the scoreboard and the last-shot
+analysis card (shot type, distance to the button in centimetres, rank and
 outcome, fine trajectory replay) fades in small once a stone stops. The
 aim line is one fine translucent stroke fading to a ghost-stone endpoint,
 with a faint straight-line reference showing the curl. All procedural
