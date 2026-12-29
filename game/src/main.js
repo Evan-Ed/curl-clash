@@ -22,7 +22,7 @@
 // Carlo of the throw (small weight, line and curl errors through the real
 // physics, collisions included) and paints the landing cloud on the ice with
 // the percentage that finishes in the house and in scoring position; once a
-// stone stops, measurement lines from the button mark the stones that lie.
+// stone stops, measurement lines from the button mark the stones that count.
 // The presentation is deliberately
 // restrained: large-scale ice lighting instead of sparkle, granite stones
 // with elliptical contact shadows, a broadcast scoreboard with a three-end
@@ -281,7 +281,7 @@ function scoringStones() {
   return { team, stones: live.filter((s) => s.team === team && dist(s, HOUSE) < oppBest) };
 }
 // Broadcast measurement graphic: a line from the button to every stone that
-// currently lies, a gold ring on each, and a YOU LIE n / AI LIES n tag in the
+// currently counts, a gold ring on each, and a YOU COUNT n / AI COUNTS n tag in the
 // quiet band above the house. Shown once a stone stops and at the end, never
 // while aiming — the ice belongs to the shot in that phase.
 function drawScoringLines() {
@@ -311,7 +311,7 @@ function drawScoringLines() {
   ctx.strokeStyle = 'rgba(18,58,92,0.8)';
   ctx.lineWidth = 1.4;
   ctx.stroke();
-  const label = team === 'you' ? `YOU LIE ${lying.length}` : `AI LIES ${lying.length}`;
+  const label = team === 'you' ? `YOU COUNT ${lying.length}` : `AI COUNTS ${lying.length}`;
   ctx.font = '800 15px system-ui, sans-serif';
   const w = ctx.measureText(label).width + 40;
   const x = HOUSE.x - w / 2;
@@ -873,7 +873,7 @@ function predictPoints(curlValue, speed) {
 // The signature graphic: while you aim or charge, run the throw through the
 // real physics 96 times with small human errors in weight, line and curl —
 // collisions with the stones already in play included — and paint where the
-// stone finishes. Gold dots lie, red dots are in the house, grey dots miss.
+// stone finishes. Gold dots count, red dots are in the house, grey dots miss.
 // Recomputed at most every 140 ms and only when the shot actually changed,
 // so aiming stays at full frame rate.
 function simulateThrow(angle, speed, curlValue) {
@@ -980,15 +980,16 @@ function shotOdds(speed) {
 function drawShotOdds(speed) {
   const odds = shotOdds(speed);
   ctx.save();
-  // Landing cloud first, under the aim line: gold lies, red is in, grey misses.
+  // Landing cloud first, under the aim line: gold counts, red is in, grey
+  // misses. Kept translucent so the cloud reads as a spread, not noise.
   for (const p of odds.points) {
     ctx.beginPath();
-    ctx.arc(p.x, p.y, p.scoring ? 3.4 : 2.8, 0, Math.PI * 2);
-    ctx.fillStyle = p.scoring ? 'rgba(255,183,5,0.85)'
-      : p.inHouse ? 'rgba(227,63,46,0.55)' : 'rgba(90,120,150,0.4)';
+    ctx.arc(p.x, p.y, p.scoring ? 3.0 : 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = p.scoring ? 'rgba(255,183,5,0.62)'
+      : p.inHouse ? 'rgba(227,63,46,0.38)' : 'rgba(90,120,150,0.26)';
     ctx.fill();
     if (p.scoring) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
       ctx.lineWidth = 0.8;
       ctx.stroke();
     }
