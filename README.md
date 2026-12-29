@@ -38,12 +38,17 @@ broadcast-style AI STRATEGY graphic announces every call.
 
 ## Presentation
 
-Premium textured ice with skate marks and sparkle, metallic-rimmed stones
-with glossy handles, a broadcast scoreboard with a three-end scorecard,
-impact spray and screen shake scaled to each collision, sweeping spray,
-and a Shot Analysis card after every stone: shot type, distance to the
-button in centimetres, current rank and outcome, with the trajectory
-replayed as a glowing line. All procedural canvas — still no assets.
+Restrained broadcast presentation: large-scale arena lighting over the ice
+(bright centre, blue edge vignette, faint scrape and sweep marks — no
+sparkle), granite stones with metal rims, handle posts and elliptical
+contact shadows, a compact scoreboard with a three-end scorecard, hammer
+marker and highlighted current end, and overlays that stay off the ice —
+the AI strategy sits in a status strip under the scoreboard and the Shot
+Analysis card (shot type, distance to the button in centimetres, rank and
+outcome, fine trajectory replay) fades in small once a stone stops. The
+aim line is one fine translucent stroke fading to a ghost-stone endpoint,
+with a faint straight-line reference showing the curl. All procedural
+canvas — still no assets.
 
 ## Layout
 
