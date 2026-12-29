@@ -1,16 +1,28 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// Curl Clash entry point (Node 22, standard library only).
+//
+// The game itself lives in game/ as plain static files a desktop browser loads
+// offline: a top-down curling duel against an AI skip, four stones each over
+// three ends, real scoring and hammer rotation, mouse aim with a dotted
+// trajectory and ghost-stone preview, hold-to-charge throws, A/D curl control,
+// hold-S sweeping with a brush trail, and an AI that draws, guards, freezes or
+// takes out depending on who sits shot. No library, no assets, no network.
+//
+// This program hands the entry in: it copies game/ and screenshots/ beside
+// this file to /output and writes /output/dossier.json, the summary the judge
+// reads, with the vendored make.fun library. The first screenshot by name is
+// the cover, so 1-start.jpg leads with a live end, both teams in the house and
+// the aim line drawn.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+
+const ENTRY = {
+  title: 'Curl Clash',
+  tagline: 'You vs the AI skip — closest to the button scores.',
+  controls: 'Mouse aim, hold/release throw, A/D curl, hold S sweep, R restart, M mute',
+  format: '4 stones each, 3 ends, real curling scoring, hammer to the loser',
+} as const;
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
@@ -43,6 +55,8 @@ try {
     join(out, 'dossier.json'),
     buildDossier(out, caps),
   );
+  console.log(`${ENTRY.title}: ${ENTRY.tagline} (${ENTRY.format})`);
+  console.log(`Controls: ${ENTRY.controls}`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The
