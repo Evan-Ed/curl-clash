@@ -48,6 +48,9 @@ const TEAMS = {
   you: { name: 'You', color: '#e33f2e', dark: '#a8231a', light: '#ff8a76' },
   ai: { name: 'AI', color: '#f2b705', dark: '#b8860b', light: '#ffd94d' },
 };
+// Broadcast UI team colours, matched to the stones: coral red for you,
+// gold yellow for the AI. Plain gold stays a neutral accent only.
+const UI_TEAM = { you: '#FF786B', ai: '#FFD65A' };
 
 // Seeded RNG so screenshot scenes (?shot=...&seed=n) render the same frame
 // every time; normal play seeds from the clock.
@@ -319,17 +322,17 @@ function drawScoringLines() {
   roundRect(x, y, w, 28, 14);
   ctx.fillStyle = 'rgba(6,24,43,0.85)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,211,77,0.75)';
+  ctx.strokeStyle = UI_TEAM[team];
   ctx.lineWidth = 1.2;
   ctx.stroke();
   ctx.beginPath();
   ctx.arc(x + 16, y + 14, 5, 0, Math.PI * 2);
-  ctx.fillStyle = TEAMS[team].color;
+  ctx.fillStyle = UI_TEAM[team];
   ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.8)';
   ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.fillStyle = '#ffd34d';
+  ctx.fillStyle = UI_TEAM[team];
   ctx.fillText(label, x + 27, y + 19.5);
   ctx.restore();
 }
@@ -674,11 +677,10 @@ function renderSheet() {
   g.fillStyle = 'rgba(255,255,255,0.35)';
   rr(HACK.x - 30, HACK.y - 8, 40, 5, 3);
   g.fill();
-  g.fillStyle = 'rgba(18,58,92,0.8)';
-  g.font = '700 14px system-ui, sans-serif';
-  g.fillText('HACK', HACK.x - 26, HACK.y + 42);
-  g.fillText('THE HOUSE', HOUSE.x - 46, HOUSE.y - RINGS[0] - 16);
-  g.fillText('HOG LINE', 356, SHEET.top + 34);
+  // One quiet label only: the house and hack read for themselves.
+  g.fillStyle = 'rgba(18,58,92,0.42)';
+  g.font = '700 11.5px system-ui, sans-serif';
+  g.fillText('HOG LINE', 360, SHEET.top + 30);
   return c;
 }
 function drawSheet() {
@@ -690,8 +692,8 @@ function drawSheet() {
   ctx.clip();
   for (const mark of brushTrail) {
     ctx.beginPath();
-    ctx.arc(mark.x, mark.y, 13, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255,255,255,${0.34 * mark.life})`;
+    ctx.arc(mark.x, mark.y, 11, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255,255,255,${0.22 * mark.life})`;
     ctx.fill();
   }
   ctx.restore();
@@ -982,17 +984,29 @@ function drawShotOdds(speed) {
   ctx.save();
   // Landing cloud first, under the aim line: gold counts, red is in, grey
   // misses. Kept translucent so the cloud reads as a spread, not noise.
+  // Faint confidence outline from the simulated spread itself.
+  if (odds.points.length > 8) {
+    const cx = odds.points.reduce((a, p) => a + p.x, 0) / odds.points.length;
+    const cy = odds.points.reduce((a, p) => a + p.y, 0) / odds.points.length;
+    const rx = Math.sqrt(odds.points.reduce((a, p) => a + (p.x - cx) ** 2, 0) / odds.points.length) * 1.7 + 12;
+    const ry = Math.sqrt(odds.points.reduce((a, p) => a + (p.y - cy) ** 2, 0) / odds.points.length) * 1.7 + 12;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(227,63,46,0.20)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   for (const p of odds.points) {
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.scoring ? 3.0 : 2.5, 0, Math.PI * 2);
     ctx.fillStyle = p.scoring ? 'rgba(255,183,5,0.62)'
       : p.inHouse ? 'rgba(227,63,46,0.38)' : 'rgba(90,120,150,0.26)';
     ctx.fill();
-    if (p.scoring) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
-    }
+    ctx.strokeStyle = 'rgba(18,58,92,0.55)';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
   }
   // Broadcast odds panel in the sheet's quiet upper-left, clear of the line.
   const x = 62;
@@ -1046,14 +1060,14 @@ function predictPath() {
   }
   if (points.length > 1) {
     const grad = ctx.createLinearGradient(HACK.x, HACK.y, end.x, end.y);
-    grad.addColorStop(0, 'rgba(227,63,46,0.78)');
-    grad.addColorStop(0.7, 'rgba(227,63,46,0.44)');
-    grad.addColorStop(1, 'rgba(227,63,46,0.14)');
+    grad.addColorStop(0, 'rgba(227,63,46,0.92)');
+    grad.addColorStop(0.7, 'rgba(227,63,46,0.62)');
+    grad.addColorStop(1, 'rgba(227,63,46,0.30)');
     ctx.beginPath();
     ctx.moveTo(points[0].x, points[0].y);
     for (const p of points) ctx.lineTo(p.x, p.y);
     ctx.strokeStyle = grad;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.stroke();
@@ -1169,9 +1183,6 @@ function drawHud() {
   ctx.fillText('Curl ', 46, 58);
   ctx.fillStyle = '#ffd34d';
   ctx.fillText('Clash', 46 + ctx.measureText('Curl ').width, 58);
-  ctx.fillStyle = 'rgba(234,244,255,0.85)';
-  ctx.font = '500 16px system-ui, sans-serif';
-  ctx.fillText('You vs the AI skip — closest to the button scores.', 46, 86);
   // Compact end/hammer pill (never a banner over the ice).
   const pill = `END ${Math.min(endNo, ENDS)}/${ENDS}  ·  ${TEAMS[hammer].name.toUpperCase()} ${hammer === 'you' ? 'HAVE' : 'HAS'} THE HAMMER`;
   ctx.font = '700 14px system-ui, sans-serif';
@@ -1184,9 +1195,9 @@ function drawHud() {
   ctx.stroke();
   ctx.beginPath();
   ctx.arc(64, 115, 5, 0, Math.PI * 2);
-  ctx.fillStyle = TEAMS[hammer].color;
+  ctx.fillStyle = UI_TEAM[hammer];
   ctx.fill();
-  ctx.fillStyle = '#ffd34d';
+  ctx.fillStyle = UI_TEAM[hammer];
   ctx.fillText(pill, 78, 120);
 
   // Broadcast scoreboard: score, three-end scorecard, stones left. Kept
@@ -1201,14 +1212,14 @@ function drawHud() {
   ctx.lineWidth = 1.4;
   ctx.stroke();
   ctx.font = '800 14px system-ui, sans-serif';
-  ctx.fillStyle = '#ffd34d';
+  ctx.fillStyle = UI_TEAM.you;
   ctx.fillText('YOU', 680, 42);
-  if (hammer === 'you') hammerIcon(680 + ctx.measureText('YOU').width + 13, 38, '#ffd34d');
-  ctx.fillStyle = '#ff8a76';
+  if (hammer === 'you') hammerIcon(680 + ctx.measureText('YOU').width + 13, 38, UI_TEAM.you);
+  ctx.fillStyle = UI_TEAM.ai;
   ctx.fillText('AI', 772, 42);
-  if (hammer === 'ai') hammerIcon(772 + ctx.measureText('AI').width + 13, 38, '#ff8a76');
+  if (hammer === 'ai') hammerIcon(772 + ctx.measureText('AI').width + 13, 38, UI_TEAM.ai);
   if (!gameOver) {
-    ctx.fillStyle = '#ffd34d';
+    ctx.fillStyle = UI_TEAM[turn];
     const tx = turn === 'you' ? 680 : 772;
     ctx.beginPath();
     ctx.moveTo(tx, 49); ctx.lineTo(tx + 30, 49); ctx.lineTo(tx + 15, 56);
@@ -1216,12 +1227,12 @@ function drawHud() {
     ctx.fill();
   }
   ctx.font = '800 40px system-ui, sans-serif';
-  ctx.fillStyle = '#ffd34d';
+  ctx.fillStyle = UI_TEAM.you;
   ctx.fillText(String(score.you), 680, 92);
   ctx.fillStyle = 'rgba(234,244,255,0.55)';
   ctx.font = '800 26px system-ui, sans-serif';
   ctx.fillText('–', 736, 88);
-  ctx.fillStyle = '#ff8a76';
+  ctx.fillStyle = UI_TEAM.ai;
   ctx.font = '800 40px system-ui, sans-serif';
   ctx.fillText(String(score.ai), 772, 92);
   // Scorecard grid with breathing room: current end column highlighted,
@@ -1242,7 +1253,7 @@ function drawHud() {
     ctx.fillStyle = current ? '#ffd34d' : 'rgba(234,244,255,0.65)';
     ctx.fillText(h, gx + i * colW, 42);
   });
-  [['you', '#ffd34d', 70], ['ai', '#ff8a76', 100]].forEach(([team, color, y]) => {
+  [['you', UI_TEAM.you, 70], ['ai', UI_TEAM.ai, 100]].forEach(([team, color, y]) => {
     ctx.font = '800 19px system-ui, sans-serif';
     for (let i = 0; i < ENDS; i++) {
       if (endScores[i]) {
@@ -1285,10 +1296,10 @@ function drawHud() {
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(x + 14, 134, 4, 0, Math.PI * 2);
-    ctx.fillStyle = '#f2b705';
+    ctx.fillStyle = UI_TEAM.ai;
     ctx.fill();
     ctx.font = '800 11px system-ui, sans-serif';
-    ctx.fillStyle = '#ffd34d';
+    ctx.fillStyle = UI_TEAM.ai;
     ctx.fillText('AI STRATEGY', x + 24, 138);
     ctx.font = '600 13.5px system-ui, sans-serif';
     ctx.fillStyle = 'rgba(234,244,255,0.92)';
@@ -1300,7 +1311,7 @@ function drawHud() {
   if (analysis && performance.now() < analysis.until) {
     const fadeIn = clamp((performance.now() - (analysis.shownAt || 0)) / 350, 0, 1);
     const fadeOut = clamp((analysis.until - performance.now()) / 350, 0, 1);
-    const alpha = Math.min(fadeIn, fadeOut);
+    const alpha = Math.min(fadeIn, fadeOut) * (moving ? 0.78 : 1);
     if (analysis.path && analysis.path.length > 1) {
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -1327,16 +1338,16 @@ function drawHud() {
     roundRect(cardX, cardY, cardW, cardH, 12);
     ctx.fillStyle = 'rgba(7,28,49,0.80)';
     ctx.fill();
-    ctx.strokeStyle = analysis.team === 'you' ? 'rgba(255,138,118,0.55)' : 'rgba(255,211,77,0.55)';
+    ctx.strokeStyle = analysis.team === 'you' ? 'rgba(255,120,107,0.55)' : 'rgba(255,214,90,0.55)';
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(cardX + 16, cardY + 20, 4, 0, Math.PI * 2);
-    ctx.fillStyle = TEAMS[analysis.team].color;
+    ctx.fillStyle = UI_TEAM[analysis.team];
     ctx.fill();
     ctx.font = '800 10.5px system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(234,244,255,0.72)';
-    ctx.fillText(`SHOT ANALYSIS · ${analysis.team === 'you' ? 'YOU' : 'AI'}`, cardX + 27, cardY + 24);
+    ctx.fillStyle = UI_TEAM[analysis.team];
+    ctx.fillText(`LAST SHOT · ${analysis.team === 'you' ? 'YOU' : 'AI'}`, cardX + 27, cardY + 24);
     ctx.font = '800 19px system-ui, sans-serif';
     ctx.fillStyle = '#eaf4ff';
     ctx.fillText(analysis.type, cardX + 16, cardY + 50);
@@ -1423,9 +1434,13 @@ function drawHud() {
     roundRect(440, 606, 400 * power / 100, 16, 8);
     ctx.fillStyle = grad;
     ctx.fill();
-    ctx.fillStyle = '#eaf4ff';
-    ctx.font = '700 15px system-ui, sans-serif';
-    ctx.fillText(`${Math.round(power)}%`, 852, 620);
+    ctx.font = '800 16px system-ui, sans-serif';
+    const pct = `${Math.round(power)}%`;
+    roundRect(848, 604, ctx.measureText(pct).width + 16, 20, 10);
+    ctx.fillStyle = 'rgba(6,24,43,0.85)';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(pct, 856, 619);
   }
   if (sweeping && moving && moving.team === 'you') {
     // Broom head sweeping in front of the stone.
@@ -1442,7 +1457,7 @@ function drawHud() {
     // Small tag tucked beside the broom, not a banner over the ice.
     ctx.font = '800 10.5px system-ui, sans-serif';
     const w = ctx.measureText('SWEEPING').width + 20;
-    const tagX = clamp(moving.x + 25 - w / 2, SHEET.left + 8, SHEET.right - w - 8);
+    const tagX = clamp(moving.x + 25 - w / 2 - (moving.x > 820 ? 78 : 0), SHEET.left + 8, SHEET.right - w - 8);
     const tagY = moving.y - STONE_R - 34;
     roundRect(tagX, tagY, w, 19, 9.5);
     ctx.fillStyle = 'rgba(6,24,43,0.78)';
@@ -1602,44 +1617,47 @@ function shotScene(name) {
     endNo = 3;
     hammer = 'you';
     turn = 'you';
-    // A crowded house in the last end: you lie one, AI sits second and
-    // third, guards from both sides, your hammer stone still to come.
-    place('you', HOUSE.x - 26, HOUSE.y + 18, 0.8);
-    place('ai', HOUSE.x + 44, HOUSE.y - 30, -0.7);
-    place('ai', HOUSE.x - 92, HOUSE.y - 78, 0.3);
+    // Decisive moment, last end, 2-2: the AI counts one with two more
+    // stones tight around the button, guards up, and your hammer stone
+    // sliding in under the broom, ~90px from the stone it must beat.
+    place('ai', HOUSE.x - 14, HOUSE.y + 10, -0.7); // AI counts this one
+    place('you', HOUSE.x + 30, HOUSE.y - 24, 0.8); // your best, second
+    place('ai', HOUSE.x - 46, HOUSE.y - 34, 0.3); // third, tight
     place('you', HOUSE.x - 212, HOUSE.y + 46, -0.2); // your guard
     place('ai', HOUSE.x - 176, HOUSE.y - 74, 1.1); // AI guard
-    place('ai', HOUSE.x + 86, HOUSE.y + 62, -1.2);
     thrown = { you: 4, ai: 4 }; // hammer stone sliding, none left
-    // Your last stone is sliding in, broom down, brush trail behind it.
-    const slider = { x: 640, y: 404, vx: 150, vy: -4, curl: 0.3, team: 'you', spin: 1.2, out: false };
+    const slider = { x: HOUSE.x - 98, y: HOUSE.y + 46, vx: 120, vy: -18, curl: 0.3, team: 'you', spin: 1.2, out: false };
     stones.push(slider);
     moving = slider;
     busy = true;
     sweeping = true;
-    for (let i = 0; i < 90; i++) {
-      brushTrail.push({ x: 640 - i * 4.4, y: 404 + Math.sin(i / 6) * 13, life: 1 - i / 130 });
+    for (let i = 0; i < 110; i++) {
+      const t = i / 110;
+      brushTrail.push({
+        x: slider.x - i * 5.2,
+        y: slider.y + Math.sin(t * 5.2) * 16 + t * 26,
+        life: 1 - i / 150,
+      });
     }
-    // Frozen juice: sweeping spray around the slider, and the previous AI
-    // stone's Shot Analysis card with its glowing replay line.
-    spray(664, 404, 26, 80);
-    spray(HOUSE.x + 44, HOUSE.y - 30, 14, 60, '255,217,77');
+    // Frozen juice: sweeping spray at the broom, and the AI's last shot
+    // analysis, faded while your hammer stone slides.
+    spray(slider.x + 26, slider.y, 26, 80);
+    spray(HOUSE.x - 14, HOUSE.y + 10, 12, 55, '255,217,77');
     const replay = [];
     for (let i = 0; i <= 40; i++) {
       const t = i / 40;
       replay.push({
-        x: HACK.x + (HOUSE.x + 44 - HACK.x) * t,
-        y: HACK.y + (HOUSE.y - 30 - HACK.y) * t + Math.sin(t * Math.PI) * 46,
+        x: HACK.x + (HOUSE.x - 14 - HACK.x) * t,
+        y: HACK.y + (HOUSE.y + 10 - HACK.y) * t + Math.sin(t * Math.PI) * 40,
       });
     }
     analysis = {
-      team: 'ai', type: 'Draw', distCm: 65, rank: 2,
+      team: 'ai', type: 'Draw', distCm: 21, rank: 1,
       outcome: 'In the house', path: replay,
       shownAt: performance.now() - 1000,
       until: performance.now() + 60000,
     };
-    // Phase UI: no AI strip on your stone — the scoring lines carry the frame.
-    say('Sweep! Hold S to stretch the hammer stone onto the button.');
+    say('Sweep! Beat the yellow stone and the match is yours.');
   } else if (name === 'end') {
     score = { you: 5, ai: 3 };
     endScores = [{ you: 2, ai: 0 }, { you: 0, ai: 3 }, { you: 3, ai: 0 }];
