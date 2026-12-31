@@ -1,34 +1,40 @@
-// Curl Clash — a complete top-down curling duel against an AI skip.
+// Curl Clash — Frostline Championship: a 60-second curling duel, six rivals deep.
 //
-// You throw red, the AI throws yellow. Four stones each, three ends, real
-// curling scoring: only the team with the stone closest to the button scores,
-// one point for every stone closer than the opponent's best. The team that
-// loses an end takes the hammer (last stone) in the next; a blank end keeps it.
+// Climb the Frostline ladder: six named rival skips, each defending a home
+// venue on its own sheet of ice — Club, Heavy, Curly, Fast, Keen and
+// Championship ice scale friction from x0.78 to x1.18 and curl from x0.80 to
+// x1.45, so weight and line must be relearned in every match. Beat a rival to
+// unlock the next; ladder progress persists in localStorage, fully offline.
+// Every duel is three ends, four stones each, real curling scoring: only the
+// team closest to the button scores, one point per stone beating the
+// opponent's best, hammer to the loser of each end, blank ends keep it.
 //
-// Controls (keyboard and mouse, touch works too):
-//   Mouse move        aim — the dotted line and ghost stone preview the shot
-//   Hold mouse/Space  charge the weight, release to throw
-//   A / D or arrows   set the curl (the stone bends more as it slows)
-//   Hold S / Shift    sweep while your stone slides: it runs farther,
-//                     straighter, and leaves a brush trail on the ice
-//   R restart, M mute
+// Shot Odds is the signature graphic: while you aim, 96 Monte Carlo throws run
+// through the real physics — human error in weight, line and curl, collisions
+// included — painting the landing cloud on the ice with in-house and scoring
+// percentages. Measurement lines mark the stones that count once play stops,
+// and every resting stone gets a Shot Analysis card: type, centimetres from
+// the button, rank, outcome and trajectory replay.
 //
-// The AI skip reads the house like a player: it draws to the button, guards a
-// shot stone, freezes onto yours, or calls a takeout when you sit shot, and
-// announces its strategy in a compact status strip under the scoreboard.
-// Every stone that comes to rest gets a small Shot Analysis card — shot type,
-// distance to the button in centimetres, current rank and outcome — with its
-// trajectory replayed as a fine line. While you aim, Shot Odds runs a Monte
-// Carlo of the throw (small weight, line and curl errors through the real
-// physics, collisions included) and paints the landing cloud on the ice with
-// the percentage that finishes in the house and in scoring position; once a
-// stone stops, measurement lines from the button mark the stones that count.
-// The presentation is deliberately
-// restrained: large-scale ice lighting instead of sparkle, granite stones
-// with elliptical contact shadows, a broadcast scoreboard with a three-end
-// scorecard, and overlays that never cover the ice or its markings.
-// Everything is drawn on one canvas with WebAudio sound — no assets, no
-// network, plays offline from static files.
+// The rival skips play their styles: Pippa Lane draws metronome-true, Bruno
+// Kovac wrecks houses with takeouts, Sanna Lindqvist guards and freezes,
+// Marcus Reid hunts the hammer, Yuki Tanaka freezes with surgical weight and
+// champion Ingrid Halvorsen does all of it with the tightest error bars on
+// the ladder. Each announces its call in a broadcast strategy strip.
+//
+// Physics: friction scaled by the venue's ice, curl that bends harder as the
+// stone slows, sweeping that stretches and straightens the run, equal-mass
+// near-elastic stone collisions with impact-scaled clacks and ice spray.
+// Presentation: a quiet championship arena in one ink-navy family —
+// desaturated crowd terraces, hairline sponsor boards, liquid sheen bands
+// and flow lines poured into the ice, champagne gold as the single neutral
+// accent, serif display type over a broadcast scoreboard, spring-settled
+// panels and screen fades. Flat-silhouette athletes, granite stones with
+// polished metal rims. One canvas, WebAudio sound, zero assets, zero network.
+//
+// Controls: mouse aims, hold mouse/Space charges and release throws, A/D set
+// curl, hold S/Shift sweeps your sliding stone, R rematch, L ladder, M mute.
+// On the ladder screen: arrow keys select a rival, Enter or click to duel.
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -40,17 +46,125 @@ const HOUSE = { x: 1010, y: 392 };
 const RINGS = [150, 102, 56, 20]; // 12ft, 8ft, 4ft, button
 const STONE_R = 21;
 const HACK = { x: 150, y: 392 };
-const SHEET = { top: 150, bottom: 634, left: 46, right: 1234 };
+const SHEET = { top: 166, bottom: 618, left: 46, right: 1234 };
 const FRICTION = 58; // px/s^2 of ice deceleration
 const STONES_PER_END = 4;
 const ENDS = 3;
 const TEAMS = {
-  you: { name: 'You', color: '#e33f2e', dark: '#a8231a', light: '#ff8a76' },
-  ai: { name: 'AI', color: '#f2b705', dark: '#b8860b', light: '#ffd94d' },
+  you: { name: 'You', color: '#d84c38', dark: '#9c2f22', light: '#f08a72' },
+  ai: { name: 'Pippa', color: '#e3ac2e', dark: '#a97a16', light: '#f4cf6b' },
 };
 // Broadcast UI team colours, matched to the stones: coral red for you,
 // gold yellow for the AI. Plain gold stays a neutral accent only.
 const UI_TEAM = { you: '#FF786B', ai: '#FFD65A' };
+// v8 art direction: one ink-navy family, champagne gold as the only neutral
+// accent, ice-blue for information. Team coral/amber stay matched between
+// stones and scoreboard; everything else is desaturated toward the ink so
+// the house and the stones carry the saturation, not the furniture.
+const GOLD = '#d8b56a';
+const PAPER = '#eef3f7';
+const MUTED = 'rgba(226,235,243,0.62)';
+const HAIRLINE = 'rgba(190,214,234,0.20)';
+const SERIF = "Georgia, 'Times New Roman', serif";
+const SANS = 'system-ui, sans-serif';
+// Motion: short spring settles for panels and selection, a soft fade for
+// screen changes. Nothing bounces twice; premium is restraint.
+const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+const spring = (t) => { const u = clamp(t, 0, 1); return 1 + 2.2 * Math.pow(u - 1, 3) + 1.2 * Math.pow(u - 1, 2); };
+let transitionAt = -1e9; // screen-change fade start (settled by default)
+let selAt = -1e9; // ladder selection spring start
+
+// === Frostline Championship: rivals and ice ===================================
+// Six named rival skips form the championship ladder. Each defends a home
+// venue on a distinct sheet: ice friction scales the deceleration and ice
+// curl scales the lateral bend, so the identical throw travels and bends
+// differently in every match. A rival's error scales every AI aiming mistake
+// (1.15 for the opener down to 0.48 for the champion); tactic weights set how
+// eagerly that skip calls takeouts, guards and freezes.
+const ICE_CONDITIONS = [
+  { name: 'Club', friction: 1.00, curl: 1.00, note: 'True club ice — the honest baseline.' },
+  { name: 'Heavy', friction: 1.18, curl: 0.80, note: 'Slow and straight. Hit it harder.' },
+  { name: 'Curly', friction: 0.94, curl: 1.45, note: 'Bends hard late. Aim wide of the house.' },
+  { name: 'Fast', friction: 0.84, curl: 0.90, note: 'Quick sheet — takeout weight arrives early.' },
+  { name: 'Keen', friction: 0.78, curl: 1.25, note: 'Slick and lively. Feather the weight.' },
+  { name: 'Championship', friction: 0.86, curl: 1.35, note: 'Arena ice, prepared for the final.' },
+];
+const RIVALS = [
+  { name: 'Pippa Lane', short: 'Pippa', surname: 'Lane', title: 'The Metronome',
+    style: 'Draw specialist', rating: 62, error: 1.15, venue: 'Milltown Curling Club',
+    ice: 0, tactics: { takeout: 0.45, guard: 0.35, freeze: 0.25 },
+    bio: 'Draws to the button all day. Beat her weight, not her nerve.' },
+  { name: 'Bruno Kovac', short: 'Bruno', surname: 'Kovac', title: 'The Wrecker',
+    style: 'Takeout artist', rating: 71, error: 0.98, venue: 'Ironworks Arena',
+    ice: 1, tactics: { takeout: 0.92, guard: 0.25, freeze: 0.20 },
+    bio: 'If your stone sits shot, Bruno removes it. And the guard. And the house.' },
+  { name: 'Sanna Lindqvist', short: 'Sanna', surname: 'Lindqvist', title: 'The Architect',
+    style: 'Guard and freeze', rating: 78, error: 0.84, venue: 'Lakeside Arena',
+    ice: 2, tactics: { takeout: 0.60, guard: 0.75, freeze: 0.65 },
+    bio: 'Builds a wall of guards on curly ice, then freezes behind it.' },
+  { name: 'Marcus Reid', short: 'Marcus', surname: 'Reid', title: 'The Hammer Hunter',
+    style: 'Aggressive closer', rating: 84, error: 0.72, venue: 'Capital Ice Hall',
+    ice: 3, tactics: { takeout: 0.85, guard: 0.45, freeze: 0.40 },
+    bio: 'Plays for the hammer and the big end. Fast ice, faster decisions.' },
+  { name: 'Yuki Tanaka', short: 'Yuki', surname: 'Tanaka', title: 'The Surgeon',
+    style: 'Precision freeze', rating: 90, error: 0.60, venue: 'Harbourfront Arena',
+    ice: 4, tactics: { takeout: 0.70, guard: 0.60, freeze: 0.80 },
+    bio: 'Feather weight on keen ice. Her freezes land within a centimetre.' },
+  { name: 'Ingrid Halvorsen', short: 'Ingrid', surname: 'Halvorsen', title: 'Frostline Champion',
+    style: 'Complete skip', rating: 96, error: 0.48, venue: 'Frostline Arena',
+    ice: 5, tactics: { takeout: 0.88, guard: 0.70, freeze: 0.70 },
+    bio: 'Draws, guards, freezes, wrecks — the full book, on championship ice.' },
+];
+let screen = 'ladder'; // 'ladder' (rival select) or 'match'
+let rivalIndex = 0;
+let ladderSel = 0;
+let unlockedCount = 1; // rivals 0..unlockedCount-1 are playable
+let beaten = RIVALS.map(() => false);
+let matchResult = null; // {headline, sub} for the end-of-match panel
+const rival = () => RIVALS[rivalIndex];
+const ice = () => ICE_CONDITIONS[rival().ice];
+const iceFriction = () => FRICTION * ice().friction;
+const iceCurl = () => ice().curl;
+function loadProgress() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('curlClashFrostline') || 'null');
+    if (saved && Array.isArray(saved.beaten)) {
+      beaten = RIVALS.map((_, i) => !!saved.beaten[i]);
+      unlockedCount = clamp(Number(saved.unlockedCount) || 1, 1, RIVALS.length);
+    }
+  } catch { /* private mode: the ladder simply starts fresh */ }
+  const next = beaten.findIndex((b) => !b);
+  ladderSel = next >= 0 ? Math.min(next, unlockedCount - 1) : RIVALS.length - 1;
+}
+function saveProgress() {
+  try {
+    localStorage.setItem('curlClashFrostline',
+      JSON.stringify({ beaten, unlockedCount }));
+  } catch { /* storage unavailable: progress lives for this session */ }
+}
+function applyRival(index) {
+  rivalIndex = index;
+  TEAMS.ai.name = RIVALS[index].short;
+  sheetImage = null; // boards carry the venue and ice names
+  oddsCache = null;
+}
+function startMatch(index) {
+  transitionAt = performance.now();
+  applyRival(index);
+  screen = 'match';
+  matchResult = null;
+  clearTimeout(endTimer);
+  resetMatch();
+}
+function toLadder() {
+  transitionAt = performance.now();
+  clearTimeout(endTimer);
+  screen = 'ladder';
+  const next = beaten.findIndex((b) => !b);
+  ladderSel = next >= 0 ? Math.min(next, unlockedCount - 1) : RIVALS.length - 1;
+  sheetImage = null;
+  announceStatus('Frostline Championship ladder. Choose your rival.');
+}
 
 // Seeded RNG so screenshot scenes (?shot=...&seed=n) render the same frame
 // every time; normal play seeds from the clock.
@@ -84,6 +198,7 @@ let sweeping = false;
 let brushTrail = []; // {x, y, life} swept-ice marks
 let banner = '';
 let bannerUntil = 0;
+let bannerAt = -1e9;
 let message = '';
 let muted = false;
 let endTimer = 0;
@@ -96,18 +211,19 @@ let aiCallout = null; // {text, until} broadcast strategy graphic
 let releaseFlash = null; // {x, y, until} bright ring as a stone leaves the hack
 let oddsCache = null; // {key, at, ms, points, inHouse, scoring, medianCm} Shot Odds
 
-function say(text) {
+function announceStatus(text) {
   message = text;
   statusEl.textContent = text;
 }
 function showBanner(text, seconds = 2.2) {
   banner = text;
+  bannerAt = performance.now();
   bannerUntil = performance.now() + seconds * 1000;
 }
 
 // --- sound: tiny WebAudio blips, no audio files -----------------------------
 let audio = null;
-function beep(freq, dur = 0.09, gain = 0.1, type = 'sine') {
+function playTone(freq, dur = 0.09, gain = 0.1, type = 'sine') {
   if (muted) return;
   try {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
@@ -123,7 +239,7 @@ function beep(freq, dur = 0.09, gain = 0.1, type = 'sine') {
   } catch { /* sound is decoration; never break the game for it */ }
 }
 function clack(strength) {
-  beep(120 + strength * 160, 0.07, clamp(0.05 + strength * 0.16, 0, 0.22), 'triangle');
+  playTone(120 + strength * 160, 0.07, clamp(0.05 + strength * 0.16, 0, 0.22), 'triangle');
 }
 
 // === rules & match flow =======================================================
@@ -145,15 +261,14 @@ function startEnd() {
   brushTrail = [];
   busy = false;
   analysis = null;
-  // The hammer team throws last, so the other team leads off. The end and
-  // hammer live in a compact pill under the title, never over the ice.
+  // The hammer team throws last, so the other team leads off.
   turn = hammer === 'you' ? 'ai' : 'you';
   if (turn === 'ai') {
-    say('AI leads off this end…');
+    announceStatus(`${rival().short} leads off this end…`);
     busy = true;
     setTimeout(aiThrow, 1000);
   } else {
-    say('Your throw. Aim with the mouse, hold to charge, release to deliver.');
+    announceStatus('Your throw. Aim with the mouse, hold to charge, release to deliver.');
   }
 }
 function spray(x, y, count, power, color) {
@@ -182,7 +297,7 @@ function throwStone(team, angle, speed, stoneCurl, type = 'Draw') {
   lastShot = { team, type, stone, path: [{ x: HACK.x, y: HACK.y }] };
   releaseFlash = { x: HACK.x, y: HACK.y, until: performance.now() + 320 };
   spray(HACK.x + 14, HACK.y, 16, 90);
-  beep(team === 'you' ? 520 : 380, 0.1, 0.08);
+  playTone(team === 'you' ? 520 : 380, 0.1, 0.08);
   return stone;
 }
 // Shot Analysis: grade the stone that just stopped, broadcast-style.
@@ -212,10 +327,10 @@ function analyseShot() {
     shownAt: performance.now(),
     until: performance.now() + 2400,
   };
-  if (rank === 1) spray(s.x, s.y - 10, 22, 70, s.team === 'you' ? '255,138,118' : '255,217,77');
+  if (rank === 1) spray(s.x, s.y - 10, 22, 70, s.team === 'you' ? '255,138,118' : '216,181,106');
 }
 function speedFor(distance, extra = 0) {
-  return Math.sqrt(2 * FRICTION * Math.max(distance, 10)) + extra;
+  return Math.sqrt(2 * iceFriction() * Math.max(distance, 10)) + extra;
 }
 function afterThrow() {
   moving = null;
@@ -224,12 +339,12 @@ function afterThrow() {
   if (thrown.you >= STONES_PER_END && thrown.ai >= STONES_PER_END) return scoreEnd();
   turn = turn === 'you' ? 'ai' : 'you';
   if (turn === 'ai') {
-    say('AI skip is reading the house…');
+    announceStatus(`${rival().short} is reading the house…`);
     busy = true;
     setTimeout(aiThrow, 850);
   } else {
     const left = STONES_PER_END - thrown.you;
-    say(`Your throw — ${left} stone${left === 1 ? '' : 's'} left this end.`);
+    announceStatus(`Your throw — ${left} stone${left === 1 ? '' : 's'} left this end.`);
   }
 }
 function liveStones() {
@@ -247,24 +362,41 @@ function scoreEnd() {
   if (winner) {
     score[winner] += points;
     hammer = winner === 'you' ? 'ai' : 'you'; // loser of the end gets the hammer
-    beep(winner === 'you' ? 880 : 220, 0.28, 0.14);
+    playTone(winner === 'you' ? 880 : 220, 0.28, 0.14);
     const bestStone = live.reduce((a, b) => (dist(a, HOUSE) < dist(b, HOUSE) ? a : b));
-    if (bestStone) spray(bestStone.x, bestStone.y - 12, 30, 95, winner === 'you' ? '255,211,77' : '255,217,77');
+    if (bestStone) spray(bestStone.x, bestStone.y - 12, 30, 95, winner === 'you' ? '255,211,77' : '216,181,106');
   }
   const line = winner
-    ? `End ${endNo}: ${winner === 'you' ? 'you score' : 'AI scores'} ${points}!`
+    ? `End ${endNo}: ${winner === 'you' ? 'you score' : `${rival().short} scores`} ${points}!`
     : `End ${endNo}: blank end — nobody scores, hammer stays.`;
   showBanner(line, 2.6);
   if (endNo >= ENDS) {
     gameOver = true;
     busy = true;
-    const verdict = score.you > score.ai
-      ? 'You win the match!'
-      : score.ai > score.you ? 'AI takes the match.' : 'Dead heat — a draw!';
-    say(`${line} Final score ${score.you}–${score.ai}. ${verdict} Press R to play again.`);
+    const won = score.you > score.ai;
+    if (won) {
+      beaten[rivalIndex] = true;
+      unlockedCount = Math.max(unlockedCount, Math.min(RIVALS.length, rivalIndex + 2));
+      saveProgress();
+    }
+    const champion = won && rivalIndex === RIVALS.length - 1;
+    const nextRival = won && rivalIndex + 1 < RIVALS.length ? RIVALS[rivalIndex + 1] : null;
+    matchResult = {
+      shownAt: performance.now(),
+      headline: champion ? 'FROSTLINE CHAMPION!'
+        : won ? `You beat ${rival().short}!`
+        : score.ai > score.you ? `${rival().short} takes it` : 'Dead heat',
+      sub: champion ? `You conquered all six rivals. The Frostline trophy is yours.`
+        : nextRival ? `Unlocked: ${nextRival.name} — ${nextRival.title}, at ${nextRival.venue}.`
+        : won ? 'Ladder complete. Defend the crown any time.'
+        : score.ai > score.you ? `${rival().name} keeps the ${rival().venue} sheet. Run it back.`
+        : 'A draw unlocks nobody. Settle it in a rematch.',
+      nextRival,
+    };
+    announceStatus(`${line} Final score ${score.you}–${score.ai}. ${matchResult.headline} ${matchResult.sub}`);
     return;
   }
-  say(`${line} Score ${score.you}–${score.ai}. Next end coming up…`);
+  announceStatus(`${line} Score ${score.you}–${score.ai}. Next end coming up…`);
   endNo += 1;
   busy = true;
   endTimer = setTimeout(startEnd, 2700);
@@ -303,22 +435,22 @@ function drawScoringLines() {
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(s.x, s.y, STONE_R + 5, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,211,77,0.95)';
+    ctx.strokeStyle = 'rgba(216,181,106,0.95)';
     ctx.lineWidth = 3;
     ctx.stroke();
   }
   ctx.beginPath();
   ctx.arc(HOUSE.x, HOUSE.y, 6, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffd34d';
+  ctx.fillStyle = '#d8b56a';
   ctx.fill();
   ctx.strokeStyle = 'rgba(18,58,92,0.8)';
   ctx.lineWidth = 1.4;
   ctx.stroke();
-  const label = team === 'you' ? `YOU COUNT ${lying.length}` : `AI COUNTS ${lying.length}`;
+  const label = team === 'you' ? `YOU COUNT ${lying.length}` : `${rival().surname.toUpperCase()} COUNTS ${lying.length}`;
   ctx.font = '800 15px system-ui, sans-serif';
   const w = ctx.measureText(label).width + 40;
   const x = HOUSE.x - w / 2;
-  const y = SHEET.top + 18;
+  const y = SHEET.top + 34;
   roundRect(x, y, w, 28, 14);
   ctx.fillStyle = 'rgba(6,24,43,0.85)';
   ctx.fill();
@@ -339,53 +471,55 @@ function drawScoringLines() {
 
 // === AI skip ==================================================================
 function aiThrow() {
-  if (gameOver || turn !== 'ai' || thrown.ai >= STONES_PER_END) return;
+  if (screen !== 'match' || gameOver || turn !== 'ai' || moving || thrown.ai >= STONES_PER_END) return;
   const mine = stones.filter((s) => s.team === 'ai' && !s.out);
   const theirs = stones.filter((s) => s.team === 'you' && !s.out);
   const bestMine = mine.length ? Math.min(...mine.map((s) => dist(s, HOUSE))) : Infinity;
   const bestTheirs = theirs.length ? Math.min(...theirs.map((s) => dist(s, HOUSE))) : Infinity;
   const lastStone = thrown.ai === STONES_PER_END - 1;
-  let tx = HOUSE.x + gauss() * 30;
-  let ty = HOUSE.y + gauss() * 30;
-  let extra = gauss() * 8;
-  let call = 'AI draws toward the button…';
+  const err = rival().error; // ladder difficulty: 1.15 down to 0.48
+  const tactics = rival().tactics;
+  let tx = HOUSE.x + gauss() * 30 * err;
+  let ty = HOUSE.y + gauss() * 30 * err;
+  let extra = gauss() * 8 * err;
+  let call = `${rival().short} draws toward the button…`;
   let type = 'Draw';
   let strategy = 'Drawing to the button';
 
-  if (bestTheirs < bestMine && bestTheirs < RINGS[0] && rand() < 0.74) {
+  if (bestTheirs < bestMine && bestTheirs < RINGS[0] && rand() < tactics.takeout) {
     // Takeout: you sit shot, so hit your best stone hard and roll.
     const target = theirs.reduce((a, b) => (dist(a, HOUSE) < dist(b, HOUSE) ? a : b));
-    tx = target.x + gauss() * 8;
-    ty = target.y + gauss() * 8;
+    tx = target.x + gauss() * 8 * err;
+    ty = target.y + gauss() * 8 * err;
     extra = 62 + rand() * 34;
-    call = 'AI skip calls the takeout!';
+    call = `${rival().short} calls the takeout!`;
     type = 'Takeout';
     strategy = 'Takeout — removing your shot stone';
-  } else if (bestMine < bestTheirs && bestMine < RINGS[2] && !lastStone && rand() < 0.55) {
+  } else if (bestMine < bestTheirs && bestMine < RINGS[2] && !lastStone && rand() < tactics.guard) {
     // Guard: protect a shot stone sitting in the four-foot.
-    tx = HOUSE.x - 190 + gauss() * 22;
-    ty = HOUSE.y + gauss() * 52;
-    call = 'AI throws a guard in front of the house.';
+    tx = HOUSE.x - 190 + gauss() * 22 * err;
+    ty = HOUSE.y + gauss() * 52 * err;
+    call = `${rival().short} throws a guard in front of the house.`;
     type = 'Guard';
     strategy = 'Guarding the shot stone';
-  } else if (bestTheirs < RINGS[2] && rand() < 0.4) {
+  } else if (bestTheirs < RINGS[2] && rand() < tactics.freeze) {
     // Freeze: come to rest touching your stone so it cannot be removed cleanly.
     const target = theirs.reduce((a, b) => (dist(a, HOUSE) < dist(b, HOUSE) ? a : b));
     tx = target.x - STONE_R * 2 - 4;
-    ty = target.y + gauss() * 10;
-    call = 'AI freezes onto your stone.';
+    ty = target.y + gauss() * 10 * err;
+    call = `${rival().short} freezes onto your stone.`;
     type = 'Freeze';
     strategy = 'Freezing onto your stone';
   } else if (lastStone && bestMine < bestTheirs) {
-    call = 'AI draws for the extra point…';
+    call = `${rival().short} draws for the extra point…`;
     strategy = 'Drawing for the extra point';
   } else if (bestTheirs < bestMine) {
     strategy = 'Outscoring your closest stone';
   }
-  say(call);
+  announceStatus(call);
   aiCallout = { text: strategy, until: performance.now() + 2600 };
-  const angle = Math.atan2(ty - HACK.y, tx - HACK.x) + gauss() * 0.007;
-  throwStone('ai', angle, speedFor(dist({ x: tx, y: ty }, HACK), extra), gauss() * 0.55, type);
+  const angle = Math.atan2(ty - HACK.y, tx - HACK.x) + gauss() * 0.007 * err;
+  throwStone('ai', angle, speedFor(dist({ x: tx, y: ty }, HACK), extra), gauss() * 0.55 * err, type);
 }
 
 // === physics ==================================================================
@@ -397,10 +531,10 @@ function physics(dt) {
     if (speed <= 0) continue;
     anyMoving = true;
     const swept = sweeping && s === moving && s.team === 'you';
-    const friction = FRICTION * (swept ? 0.42 : 1);
+    const friction = iceFriction() * (swept ? 0.42 : 1);
     // Curl: lateral bend grows as the stone slows — real curling behaviour.
     // Sweeping straightens the line as well as stretching the run.
-    const bend = s.curl * 30 * (1 - Math.min(speed / 320, 1)) * (swept ? 0.3 : 1);
+    const bend = s.curl * 30 * iceCurl() * (1 - Math.min(speed / 320, 1)) * (swept ? 0.3 : 1);
     const px = -s.vy / speed;
     const py = s.vx / speed;
     s.vx += px * bend * dt;
@@ -426,7 +560,7 @@ function physics(dt) {
     if (s.x > SHEET.right - 6 || s.x < SHEET.left + 6) {
       s.out = true;
       s.vx = 0; s.vy = 0;
-      say('That stone slides out of play.');
+      announceStatus('That stone slides out of play.');
     }
   }
   // Stone-on-stone: equal mass, near-elastic, with a clack scaled by impact.
@@ -502,27 +636,61 @@ function renderSheet() {
     return seed / 4294967296;
   };
   const bg = g.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#0b2c4e');
-  bg.addColorStop(0.5, '#082038');
-  bg.addColorStop(1, '#051627');
+  bg.addColorStop(0, '#0a1a2b');
+  bg.addColorStop(0.5, '#071423');
+  bg.addColorStop(1, '#040d18');
   g.fillStyle = bg;
   g.fillRect(0, 0, W, H);
   // Arena glow behind the sheet.
   const glow = g.createRadialGradient(640, 392, 120, 640, 392, 760);
-  glow.addColorStop(0, 'rgba(87,182,255,0.16)');
-  glow.addColorStop(1, 'rgba(87,182,255,0)');
+  glow.addColorStop(0, 'rgba(127,176,216,0.10)');
+  glow.addColorStop(1, 'rgba(127,176,216,0)');
   g.fillStyle = glow;
   g.fillRect(0, 0, W, H);
+
+  // Packed stands wrap the sheet on four sides: stepped dark terraces with
+  // rows of crowd dots in muted arena colours and a gold rail line. Drawn
+  // before the ice so the sheet sits inside the bowl of the arena.
+  const crowdPalette = ['#aebfd0', '#7e97ad', '#8a5a4e', '#a98d55', '#6d8cae',
+    '#b59a80', '#71879c', '#c3d0dc', '#7c8fa3', '#4d6d8f', '#9db0c2', '#5c7189'];
+  const crowdDot = (x, y) => {
+    g.beginPath();
+    g.arc(x, y, 2.2 + deco() * 0.9, 0, Math.PI * 2);
+    g.fillStyle = crowdPalette[Math.floor(deco() * crowdPalette.length)];
+    g.globalAlpha = 0.20 + deco() * 0.26;
+    g.fill();
+    g.globalAlpha = 1;
+  };
+  g.fillStyle = 'rgba(7,19,32,0.94)';
+  g.fillRect(0, 134, W, 30); // top terrace
+  g.fillRect(0, 620, W, 30); // bottom terrace
+  g.fillRect(2, SHEET.top, 40, SHEET.bottom - SHEET.top); // side terraces
+  g.fillRect(W - 42, SHEET.top, 40, SHEET.bottom - SHEET.top);
+  for (let x = 14; x < W - 8; x += 16) {
+    crowdDot(x + deco() * 4, 143 + deco() * 3);
+    crowdDot(x + 6 + deco() * 4, 155 + deco() * 3);
+    crowdDot(x + deco() * 4, 629 + deco() * 3);
+    crowdDot(x + 6 + deco() * 4, 641 + deco() * 3);
+  }
+  for (let y = SHEET.top + 12; y < SHEET.bottom - 6; y += 16) {
+    crowdDot(14 + deco() * 3, y + deco() * 4);
+    crowdDot(28 + deco() * 3, y + 6 + deco() * 4);
+    crowdDot(W - 28 + deco() * 3, y + deco() * 4);
+    crowdDot(W - 14 + deco() * 3, y + 6 + deco() * 4);
+  }
+  g.fillStyle = 'rgba(190,214,234,0.16)';
+  g.fillRect(0, 164, W, 1);
+  g.fillRect(0, 619, W, 1);
 
   // Sheet drop shadow, then the ice itself.
   rr(SHEET.left + 4, SHEET.top + 10, SHEET.right - SHEET.left, SHEET.bottom - SHEET.top, 24);
   g.fillStyle = 'rgba(0,0,0,0.45)';
   g.fill();
   const ice = g.createLinearGradient(SHEET.left, SHEET.top, SHEET.right, SHEET.bottom);
-  ice.addColorStop(0, '#f2f9ff');
-  ice.addColorStop(0.45, '#dceffb');
-  ice.addColorStop(0.78, '#c7e3f7');
-  ice.addColorStop(1, '#b4d6f2');
+  ice.addColorStop(0, '#eef4f8');
+  ice.addColorStop(0.45, '#dde9f1');
+  ice.addColorStop(0.78, '#c9dcea');
+  ice.addColorStop(1, '#b7cfe2');
   rr(SHEET.left, SHEET.top, SHEET.right - SHEET.left, SHEET.bottom - SHEET.top, 22);
   g.fillStyle = ice;
   g.fill();
@@ -544,6 +712,92 @@ function renderSheet() {
   rake.addColorStop(1, 'rgba(52,104,164,0.13)');
   g.fillStyle = rake;
   g.fillRect(SHEET.left, SHEET.top, SHEET.right - SHEET.left, SHEET.bottom - SHEET.top);
+  // Liquid sheen: three broad diagonal light bands drift across the sheet
+  // like arena light on water — pure gradient, no texture asset.
+  g.save();
+  g.translate(640, HOUSE.y);
+  g.rotate(-0.32);
+  for (const [bx, bw, ba] of [[-430, 210, 0.15], [-40, 300, 0.18], [400, 180, 0.12]]) {
+    const band = g.createLinearGradient(bx - bw, 0, bx + bw, 0);
+    band.addColorStop(0, 'rgba(255,255,255,0)');
+    band.addColorStop(0.5, `rgba(255,255,255,${ba})`);
+    band.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = band;
+    g.fillRect(bx - bw, -420, bw * 2, 840);
+  }
+  g.restore();
+  // Long flow lines along the playing direction, barely-there sine curves
+  // that give the surface a poured, glassy direction.
+  for (let i = 0; i < 14; i++) {
+    const fy = SHEET.top + 26 + i * 31 + deco() * 10;
+    g.strokeStyle = `rgba(255,255,255,${0.08 + deco() * 0.06})`;
+    g.lineWidth = 1.1;
+    g.beginPath();
+    for (let x = SHEET.left; x <= SHEET.right; x += 48) {
+      const y = fy + Math.sin(x / 260 + i * 1.7) * 5;
+      if (x === SHEET.left) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  // Spotlight cones rake in from the arena roof onto the mid-sheet, pooling
+  // either side of centre ice. The house stays clean: no cone crosses it.
+  for (const [apexX, poolX] of [[210, 430], [760, 700]]) {
+    const cone = g.createLinearGradient(apexX, SHEET.top, poolX, HOUSE.y);
+    cone.addColorStop(0, 'rgba(255,246,214,0.13)');
+    cone.addColorStop(1, 'rgba(255,246,214,0.015)');
+    g.beginPath();
+    g.moveTo(apexX - 14, SHEET.top);
+    g.lineTo(apexX + 14, SHEET.top);
+    g.lineTo(poolX + 190, HOUSE.y + 150);
+    g.lineTo(poolX - 190, HOUSE.y + 150);
+    g.closePath();
+    g.fillStyle = cone;
+    g.fill();
+    const pool = g.createRadialGradient(poolX, HOUSE.y, 10, poolX, HOUSE.y, 210);
+    pool.addColorStop(0, 'rgba(255,250,224,0.10)');
+    pool.addColorStop(1, 'rgba(255,250,224,0)');
+    g.beginPath();
+    g.ellipse(poolX, HOUSE.y, 210, 150, 0, 0, Math.PI * 2);
+    g.fillStyle = pool;
+    g.fill();
+  }
+  // Centre-ice Frostline logo under the surface, filling the mid-sheet the
+  // way arena ice carries the championship mark.
+  g.save();
+  g.translate(585, HOUSE.y);
+  g.beginPath();
+  g.arc(0, 0, 96, 0, Math.PI * 2);
+  g.strokeStyle = 'rgba(44,95,138,0.22)';
+  g.lineWidth = 2.5;
+  g.stroke();
+  g.beginPath();
+  g.arc(0, 0, 82, 0, Math.PI * 2);
+  g.strokeStyle = 'rgba(201,79,66,0.16)';
+  g.lineWidth = 1.5;
+  g.stroke();
+  g.textAlign = 'center';
+  g.fillStyle = 'rgba(24,54,82,0.30)';
+  g.font = `600 24px ${SERIF}`;
+  g.fillText('FROSTLINE', 0, -2);
+  g.font = '600 12px system-ui, sans-serif';
+  g.fillStyle = 'rgba(24,54,82,0.24)';
+  g.fillText('C H A M P I O N S H I P', 0, 26);
+  g.restore();
+  g.textAlign = 'left';
+  g.save();
+  g.font = `italic 600 300px ${SERIF}`;
+  g.fillStyle = 'rgba(44,95,138,0.055)';
+  g.textAlign = 'center';
+  g.fillText('F', 238, HOUSE.y + 108);
+  g.restore();
+  g.textAlign = 'left';
+  // Distance markers along the centre line, broadcast-sheet style.
+  g.font = '700 11px system-ui, sans-serif';
+  g.fillStyle = 'rgba(18,58,92,0.38)';
+  for (const [mx, label] of [[452, '25 m'], [718, '15 m']]) {
+    g.fillRect(mx - 1, HOUSE.y - 16, 2, 32);
+    g.fillText(label, mx - 13, HOUSE.y - 24);
+  }
   // Edge vignette on all four sides, deepest along the bottom board.
   const vig = (x0, y0, x1, y1, a) => {
     const grad = g.createLinearGradient(x0, y0, x1, y1);
@@ -569,7 +823,7 @@ function renderSheet() {
     g.fillRect(x - r, y - r, r * 2, r * 2);
   }
   // Fine pebble grain, kept faint enough to feel rather than see.
-  for (let i = 0; i < 1500; i++) {
+  for (let i = 0; i < 900; i++) {
     const x = SHEET.left + deco() * (SHEET.right - SHEET.left);
     const y = SHEET.top + deco() * (SHEET.bottom - SHEET.top);
     g.fillStyle = deco() > 0.5 ? 'rgba(255,255,255,0.20)' : 'rgba(120,170,215,0.12)';
@@ -598,13 +852,13 @@ function renderSheet() {
     g.stroke();
   }
   // Centre line, hog lines, tee and back lines.
-  g.strokeStyle = 'rgba(70,130,190,0.45)';
+  g.strokeStyle = 'rgba(90,130,168,0.38)';
   g.lineWidth = 2;
   g.setLineDash([12, 9]);
   g.beginPath(); g.moveTo(SHEET.left, HOUSE.y); g.lineTo(SHEET.right, HOUSE.y); g.stroke();
   g.setLineDash([]);
-  g.strokeStyle = 'rgba(227,63,46,0.65)';
-  g.lineWidth = 5;
+  g.strokeStyle = 'rgba(201,79,66,0.50)';
+  g.lineWidth = 3.5;
   for (const x of [392, HOUSE.x - RINGS[0] - 96]) {
     g.beginPath(); g.moveTo(x, SHEET.top + 14); g.lineTo(x, SHEET.bottom - 14); g.stroke();
   }
@@ -624,10 +878,10 @@ function renderSheet() {
   g.fillStyle = houseShadow;
   g.fill();
   const ringStops = [
-    ['#4a9be0', '#2f7fd0', '#1f63ab'],
-    ['#ffffff', '#f4f9fd', '#d9e7f2'],
-    ['#f2604a', '#e33f2e', '#b92a1c'],
-    ['#ffffff', '#f7fbfe', '#ddeaf4'],
+    ['#5b93bd', '#3e7cb1', '#2c5f8a'],
+    ['#fdfefe', '#f2f6f9', '#dbe6ee'],
+    ['#d96a58', '#c94f42', '#a23a30'],
+    ['#fdfefe', '#f4f8fa', '#e0eaf1'],
   ];
   RINGS.forEach((r, i) => {
     const grad = g.createRadialGradient(HOUSE.x - r * 0.35, HOUSE.y - r * 0.4, r * 0.1, HOUSE.x, HOUSE.y, r);
@@ -648,7 +902,7 @@ function renderSheet() {
     g.stroke();
   });
   const sheen = g.createRadialGradient(HOUSE.x - 62, HOUSE.y - 74, 8, HOUSE.x, HOUSE.y, RINGS[0]);
-  sheen.addColorStop(0, 'rgba(255,255,255,0.34)');
+  sheen.addColorStop(0, 'rgba(255,255,255,0.26)');
   sheen.addColorStop(0.55, 'rgba(255,255,255,0.05)');
   sheen.addColorStop(1, 'rgba(255,255,255,0)');
   g.beginPath();
@@ -664,10 +918,52 @@ function renderSheet() {
   g.fillStyle = 'rgba(255,255,255,0.85)';
   g.fill();
   g.restore();
+  // Sponsor boards line the sheet: the venue, the championship, the ice and
+  // the duel format, alternating navy and teal panels with a gold pinstripe.
+  // Stones bounce off the board face, exactly where the physics stops them.
+  const boardRival = RIVALS[screen === 'ladder' ? ladderSel : rivalIndex];
+  const boardIce = ICE_CONDITIONS[boardRival.ice];
+  const boardTexts = [boardRival.venue.toUpperCase(), 'FROSTLINE CHAMPIONSHIP',
+    'CURL CLASH', `${boardIce.name.toUpperCase()} ICE`, '60-SECOND DUELS',
+    boardRival.name.toUpperCase()];
+  const boardStrip = (y) => {
+    const segW = (SHEET.right - SHEET.left) / 6;
+    g.fillStyle = '#0a1a2b';
+    g.fillRect(SHEET.left, y, SHEET.right - SHEET.left, 22);
+    g.fillStyle = 'rgba(216,181,106,0.55)';
+    g.fillRect(SHEET.left, y + (y < HOUSE.y ? 21 : 0), SHEET.right - SHEET.left, 1);
+    for (let i = 0; i < 6; i++) {
+      const x = SHEET.left + i * segW;
+      if (i > 0) {
+        g.fillStyle = 'rgba(190,214,234,0.14)';
+        g.fillRect(x, y + 4, 1, 14);
+      }
+      g.font = '600 11px system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.fillStyle = i === 0 || i === 5 ? 'rgba(216,181,106,0.92)' : 'rgba(226,235,243,0.58)';
+      g.fillText(boardTexts[i].split('').join(' '), x + segW / 2, y + 15);
+    }
+    g.textAlign = 'left';
+  };
+  boardStrip(SHEET.top);
+  boardStrip(SHEET.bottom - 22);
+  for (const [bx, text] of [[SHEET.left, 'FROSTLINE'], [SHEET.right - 20, 'CURL CLASH']]) {
+    g.fillStyle = '#0a1a2b';
+    g.fillRect(bx, SHEET.top + 22, 20, SHEET.bottom - SHEET.top - 44);
+    g.save();
+    g.translate(bx + 14, HOUSE.y);
+    g.rotate(-Math.PI / 2);
+    g.font = '600 10.5px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.fillStyle = 'rgba(216,181,106,0.62)';
+    g.fillText(text.split('').join(' '), 0, 0);
+    g.restore();
+    g.textAlign = 'left';
+  }
   // Sheet edge highlight.
   rr(SHEET.left, SHEET.top, SHEET.right - SHEET.left, SHEET.bottom - SHEET.top, 22);
-  g.strokeStyle = 'rgba(160,210,250,0.55)';
-  g.lineWidth = 2;
+  g.strokeStyle = 'rgba(190,214,234,0.32)';
+  g.lineWidth = 1.2;
   g.stroke();
 
   // Hack and labels.
@@ -680,7 +976,7 @@ function renderSheet() {
   // One quiet label only: the house and hack read for themselves.
   g.fillStyle = 'rgba(18,58,92,0.42)';
   g.font = '700 11.5px system-ui, sans-serif';
-  g.fillText('HOG LINE', 360, SHEET.top + 30);
+  g.fillText('HOG LINE', 356, SHEET.top + 44);
   return c;
 }
 function drawSheet() {
@@ -743,7 +1039,7 @@ function drawStone(s) {
     rim.addColorStop(0, '#f4f8fc');
     rim.addColorStop(0.22, '#9fb2c6');
     rim.addColorStop(0.45, '#e6eef6');
-    rim.addColorStop(0.68, '#7e93a9');
+    rim.addColorStop(0.68, '#677e95');
     rim.addColorStop(0.86, '#cfdce9');
     rim.addColorStop(1, '#f4f8fc');
     ctx.fillStyle = rim;
@@ -763,10 +1059,10 @@ function drawStone(s) {
   // Granite body: blue-grey stone, clearly duller than the rim, lit from the
   // upper left like everything else on the sheet.
   const body = ctx.createRadialGradient(-8, -9, 2, 0, 0, STONE_R * 0.84);
-  body.addColorStop(0, '#d7dee6');
-  body.addColorStop(0.5, '#a7b4c2');
-  body.addColorStop(0.85, '#7d8fa1');
-  body.addColorStop(1, '#5d7185');
+  body.addColorStop(0, '#c9d3dd');
+  body.addColorStop(0.5, '#93a5b6');
+  body.addColorStop(0.85, '#6b8095');
+  body.addColorStop(1, '#4c6076');
   ctx.beginPath();
   ctx.arc(0, 0, STONE_R * 0.84, 0, Math.PI * 2);
   ctx.fillStyle = body;
@@ -841,7 +1137,7 @@ function drawStone(s) {
     const t = (s.highlightUntil - performance.now()) / 450;
     ctx.beginPath();
     ctx.arc(0, 0, STONE_R + 4 + (1 - t) * 5, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(255,211,77,${0.85 * t})`;
+    ctx.strokeStyle = `rgba(216,181,106,${0.85 * t})`;
     ctx.lineWidth = 3;
     ctx.stroke();
   }
@@ -858,10 +1154,10 @@ function predictPoints(curlValue, speed) {
   for (let i = 0; i < 240; i++) {
     const speedNow = Math.hypot(vx, vy);
     if (speedNow <= 0) break;
-    const bend = curlValue * 30 * (1 - Math.min(speedNow / 320, 1));
+    const bend = curlValue * 30 * iceCurl() * (1 - Math.min(speedNow / 320, 1));
     vx += (-vy / speedNow) * bend * dt;
     vy += (vx / speedNow) * bend * dt;
-    const next = Math.max(0, speedNow - FRICTION * dt);
+    const next = Math.max(0, speedNow - iceFriction() * dt);
     vx *= next / speedNow;
     vy *= next / speedNow;
     x += vx * dt;
@@ -895,10 +1191,10 @@ function simulateThrow(angle, speed, curlValue) {
       const v = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
       if (v < 3) { s.vx = 0; s.vy = 0; continue; }
       anyMoving = true;
-      const bend = s.curl * 30 * (1 - Math.min(v / 320, 1));
+      const bend = s.curl * 30 * iceCurl() * (1 - Math.min(v / 320, 1));
       s.vx += (-s.vy / v) * bend * dt;
       s.vy += (s.vx / v) * bend * dt;
-      const next = Math.max(0, v - FRICTION * dt);
+      const next = Math.max(0, v - iceFriction() * dt);
       if (next === 0) { s.vx = 0; s.vy = 0; } else { s.vx *= next / v; s.vy *= next / v; }
       s.x += s.vx * dt;
       s.y += s.vy * dt;
@@ -1001,39 +1297,40 @@ function drawShotOdds(speed) {
   for (const p of odds.points) {
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.scoring ? 3.0 : 2.5, 0, Math.PI * 2);
-    ctx.fillStyle = p.scoring ? 'rgba(255,183,5,0.62)'
-      : p.inHouse ? 'rgba(227,63,46,0.38)' : 'rgba(90,120,150,0.26)';
+    ctx.fillStyle = p.scoring ? 'rgba(216,181,106,0.66)'
+      : p.inHouse ? 'rgba(216,76,56,0.40)' : 'rgba(90,120,150,0.24)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(18,58,92,0.55)';
     ctx.lineWidth = 0.7;
     ctx.stroke();
   }
-  // Broadcast odds panel in the sheet's quiet upper-left, clear of the line.
+  // Odds readout tucked into the sheet's lower-left corner; the landing
+  // cloud on the ice carries the strategy, the panel just totals it.
   const x = 62;
-  const y = 500;
-  const w = 398;
-  const h = 66;
-  roundRect(x, y, w, h, 13);
-  ctx.fillStyle = 'rgba(6,24,43,0.86)';
+  const y = 540;
+  const w = 306;
+  const h = 52;
+  roundRect(x, y, w, h, 10);
+  ctx.fillStyle = 'rgba(7,19,32,0.84)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,211,77,0.7)';
-  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = 'rgba(216,181,106,0.42)';
+  ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.font = '800 11px system-ui, sans-serif';
-  ctx.fillStyle = '#ffd34d';
-  ctx.fillText('SHOT ODDS · 96 SIMS', x + 16, y + 21);
-  ctx.font = '800 21px system-ui, sans-serif';
-  ctx.fillStyle = '#eaf4ff';
-  ctx.fillText(`${odds.inHouse}% IN HOUSE`, x + 16, y + 48);
+  ctx.font = '700 9.5px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(216,181,106,0.9)';
+  ctx.fillText('S H O T   O D D S  ·  9 6   S I M S', x + 14, y + 18);
+  ctx.font = `600 18px ${SERIF}`;
+  ctx.fillStyle = PAPER;
+  ctx.fillText(`${odds.inHouse}% IN HOUSE`, x + 14, y + 41);
   const w1 = ctx.measureText(`${odds.inHouse}% IN HOUSE`).width;
   ctx.fillStyle = 'rgba(234,244,255,0.45)';
-  ctx.fillText('·', x + 24 + w1, y + 48);
-  ctx.fillStyle = '#ffd34d';
-  ctx.fillText(`${odds.scoring}% SCORING`, x + 42 + w1, y + 48);
+  ctx.fillText('·', x + 21 + w1, y + 41);
+  ctx.fillStyle = '#d8b56a';
+  ctx.fillText(`${odds.scoring}% SCORING`, x + 37 + w1, y + 41);
   ctx.font = '600 12px system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(234,244,255,0.72)';
+  ctx.fillStyle = 'rgba(226,235,243,0.66)';
   const median = `median ${odds.medianCm} cm`;
-  ctx.fillText(median, x + w - 16 - ctx.measureText(median).width, y + 21);
+  ctx.fillText(median, x + w - 14 - ctx.measureText(median).width, y + 18);
   ctx.restore();
 }
 function predictPath() {
@@ -1134,28 +1431,29 @@ function stonePips(x, y, team, left, active) {
       ctx.fillStyle = 'rgba(255,255,255,0.13)';
     }
     ctx.fill();
-    ctx.strokeStyle = active && i < left ? 'rgba(255,211,77,0.95)' : 'rgba(255,255,255,0.45)';
+    ctx.strokeStyle = active && i < left ? 'rgba(216,181,106,0.95)' : 'rgba(255,255,255,0.45)';
     ctx.lineWidth = active && i < left ? 2 : 1;
     ctx.stroke();
   }
 }
 function keycap(x, y, label, active = false) {
-  ctx.font = '700 12.5px system-ui, sans-serif';
+  if (active) y += 1.5; // pressed keys travel down, like real hardware
+  ctx.font = '600 12px system-ui, sans-serif';
   const w = Math.max(25, ctx.measureText(label).width + 15);
   // Keycap with a lit top face and a darker bottom edge, like a real key.
   roundRect(x, y + 2, w, 22, 6);
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.fill();
   const face = ctx.createLinearGradient(0, y, 0, y + 22);
-  face.addColorStop(0, active ? 'rgba(255,211,77,0.42)' : 'rgba(255,255,255,0.20)');
-  face.addColorStop(1, active ? 'rgba(255,211,77,0.16)' : 'rgba(255,255,255,0.07)');
+  face.addColorStop(0, active ? 'rgba(216,181,106,0.30)' : 'rgba(255,255,255,0.13)');
+  face.addColorStop(1, active ? 'rgba(216,181,106,0.16)' : 'rgba(255,255,255,0.07)');
   roundRect(x, y, w, 22, 6);
   ctx.fillStyle = face;
   ctx.fill();
-  ctx.strokeStyle = active ? 'rgba(255,211,77,0.9)' : 'rgba(255,255,255,0.38)';
+  ctx.strokeStyle = active ? 'rgba(216,181,106,0.85)' : 'rgba(255,255,255,0.24)';
   ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.fillStyle = active ? '#ffd34d' : '#eaf4ff';
+  ctx.fillStyle = active ? '#d8b56a' : 'rgba(238,243,247,0.88)';
   ctx.textAlign = 'center';
   ctx.fillText(label, x + w / 2, y + 15.5);
   ctx.textAlign = 'left';
@@ -1176,22 +1474,26 @@ function hammerIcon(x, y, color) {
   ctx.fill();
   ctx.restore();
 }
-function drawHud() {
+function drawTitleBlock() {
   // Title block.
-  ctx.fillStyle = '#eaf4ff';
-  ctx.font = '800 40px system-ui, sans-serif';
+  ctx.fillStyle = PAPER;
+  ctx.font = `600 42px ${SERIF}`;
   ctx.fillText('Curl ', 46, 58);
-  ctx.fillStyle = '#ffd34d';
+  ctx.fillStyle = GOLD;
+  ctx.font = `italic 600 42px ${SERIF}`;
   ctx.fillText('Clash', 46 + ctx.measureText('Curl ').width, 58);
-  // Compact end/hammer pill (never a banner over the ice).
+  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(216,181,106,0.78)';
+  ctx.fillText('F R O S T L I N E    C H A M P I O N S H I P', 48, 82);
+  // End/hammer pill under the title, clear of the ice.
   const pill = `END ${Math.min(endNo, ENDS)}/${ENDS}  ·  ${TEAMS[hammer].name.toUpperCase()} ${hammer === 'you' ? 'HAVE' : 'HAS'} THE HAMMER`;
-  ctx.font = '700 14px system-ui, sans-serif';
+  ctx.font = '600 12.5px system-ui, sans-serif';
   const pillW = ctx.measureText(pill).width + 44;
   roundRect(46, 100, pillW, 30, 15);
-  ctx.fillStyle = 'rgba(6,24,43,0.78)';
+  ctx.fillStyle = 'rgba(7,19,32,0.72)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,211,77,0.65)';
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(216,181,106,0.38)';
+  ctx.lineWidth = 1;
   ctx.stroke();
   ctx.beginPath();
   ctx.arc(64, 115, 5, 0, Math.PI * 2);
@@ -1200,24 +1502,27 @@ function drawHud() {
   ctx.fillStyle = UI_TEAM[hammer];
   ctx.fillText(pill, 78, 120);
 
-  // Broadcast scoreboard: score, three-end scorecard, stones left. Kept
-  // compact so the AI status strip fits beneath it, clear of the ice.
-  roundRect(652, 18, 582, 100, 16);
+}
+function drawScoreboard() {
+  // Broadcast scoreboard: score, three-end scorecard, stones left. Sized
+  // so the strategy strip fits beneath it, clear of the ice.
+  roundRect(652, 18, 582, 100, 12);
   const panel = ctx.createLinearGradient(652, 18, 652, 118);
-  panel.addColorStop(0, 'rgba(13,44,76,0.92)');
-  panel.addColorStop(1, 'rgba(6,24,43,0.92)');
+  panel.addColorStop(0, 'rgba(16,36,56,0.88)');
+  panel.addColorStop(1, 'rgba(7,19,32,0.90)');
   ctx.fillStyle = panel;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(140,195,245,0.45)';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = HAIRLINE;
+  ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.font = '800 14px system-ui, sans-serif';
+  ctx.font = '700 12.5px system-ui, sans-serif';
   ctx.fillStyle = UI_TEAM.you;
   ctx.fillText('YOU', 680, 42);
   if (hammer === 'you') hammerIcon(680 + ctx.measureText('YOU').width + 13, 38, UI_TEAM.you);
   ctx.fillStyle = UI_TEAM.ai;
-  ctx.fillText('AI', 772, 42);
-  if (hammer === 'ai') hammerIcon(772 + ctx.measureText('AI').width + 13, 38, UI_TEAM.ai);
+  const rivalLabel = rival().surname.toUpperCase();
+  ctx.fillText(rivalLabel, 772, 42);
+  if (hammer === 'ai') hammerIcon(772 + ctx.measureText(rivalLabel).width + 13, 38, UI_TEAM.ai);
   if (!gameOver) {
     ctx.fillStyle = UI_TEAM[turn];
     const tx = turn === 'you' ? 680 : 772;
@@ -1226,14 +1531,14 @@ function drawHud() {
     ctx.closePath();
     ctx.fill();
   }
-  ctx.font = '800 40px system-ui, sans-serif';
+  ctx.font = `600 42px ${SERIF}`;
   ctx.fillStyle = UI_TEAM.you;
   ctx.fillText(String(score.you), 680, 92);
-  ctx.fillStyle = 'rgba(234,244,255,0.55)';
-  ctx.font = '800 26px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(226,235,243,0.40)';
+  ctx.font = `400 26px ${SERIF}`;
   ctx.fillText('–', 736, 88);
   ctx.fillStyle = UI_TEAM.ai;
-  ctx.font = '800 40px system-ui, sans-serif';
+  ctx.font = `600 42px ${SERIF}`;
   ctx.fillText(String(score.ai), 772, 92);
   // Scorecard grid with breathing room: current end column highlighted,
   // future ends shown as faint dashes, totals set apart.
@@ -1241,20 +1546,20 @@ function drawHud() {
   const colW = 58;
   if (!gameOver && endNo <= ENDS) {
     roundRect(gx + (Math.min(endNo, ENDS) - 1) * colW - 7, 26, colW - 8, 84, 9);
-    ctx.fillStyle = 'rgba(255,211,77,0.10)';
+    ctx.fillStyle = 'rgba(216,181,106,0.07)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,211,77,0.35)';
+    ctx.strokeStyle = 'rgba(216,181,106,0.30)';
     ctx.lineWidth = 1;
     ctx.stroke();
   }
   ctx.font = '700 12px system-ui, sans-serif';
   ['E1', 'E2', 'E3', 'TOT'].forEach((h, i) => {
     const current = !gameOver && i === Math.min(endNo, ENDS) - 1;
-    ctx.fillStyle = current ? '#ffd34d' : 'rgba(234,244,255,0.65)';
+    ctx.fillStyle = current ? '#d8b56a' : 'rgba(226,235,243,0.52)';
     ctx.fillText(h, gx + i * colW, 42);
   });
   [['you', UI_TEAM.you, 70], ['ai', UI_TEAM.ai, 100]].forEach(([team, color, y]) => {
-    ctx.font = '800 19px system-ui, sans-serif';
+    ctx.font = `600 19px ${SERIF}`;
     for (let i = 0; i < ENDS; i++) {
       if (endScores[i]) {
         ctx.fillStyle = color;
@@ -1278,14 +1583,16 @@ function drawHud() {
   stonePips(762, 106, 'you', STONES_PER_END - thrown.you, turn === 'you' && !gameOver);
   stonePips(866, 106, 'ai', STONES_PER_END - thrown.ai, turn === 'ai' && !gameOver);
 
-  // AI strategy: a compact status strip under the scoreboard, aligned with
+}
+function drawAiCallout() {
+  // Rival strategy: a status strip under the scoreboard, aligned with
   // its right edge — never over the ice, never over the HOG LINE label.
   if (aiCallout && performance.now() < aiCallout.until
       && (turn === 'ai' || (moving && moving.team === 'ai'))) {
     ctx.font = '600 13.5px system-ui, sans-serif';
     const textW = ctx.measureText(aiCallout.text).width;
     ctx.font = '800 11px system-ui, sans-serif';
-    const labelW = ctx.measureText('AI STRATEGY').width;
+    const labelW = ctx.measureText(`${rival().surname.toUpperCase()} CALLS`).width;
     const w = labelW + textW + 52;
     const x = 1234 - w;
     roundRect(x, 122, w, 24, 12);
@@ -1300,13 +1607,15 @@ function drawHud() {
     ctx.fill();
     ctx.font = '800 11px system-ui, sans-serif';
     ctx.fillStyle = UI_TEAM.ai;
-    ctx.fillText('AI STRATEGY', x + 24, 138);
+    ctx.fillText(`${rival().surname.toUpperCase()} CALLS`, x + 24, 138);
     ctx.font = '600 13.5px system-ui, sans-serif';
     ctx.fillStyle = 'rgba(234,244,255,0.92)';
     ctx.fillText(aiCallout.text, x + 24 + labelW + 12, 138.5);
   }
 
-  // Shot Analysis: compact translucent card in the sheet's quiet corner,
+}
+function drawAnalysisCard() {
+  // Shot Analysis: translucent card in the sheet's quiet corner,
   // fading in only once the stone has stopped, with a fine replay line.
   if (analysis && performance.now() < analysis.until) {
     const fadeIn = clamp((performance.now() - (analysis.shownAt || 0)) / 350, 0, 1);
@@ -1332,11 +1641,11 @@ function drawHud() {
     ctx.save();
     ctx.globalAlpha = alpha;
     const cardX = 62;
-    const cardY = 516;
+    const cardY = 488 + (1 - spring((performance.now() - (analysis.shownAt || 0)) / 420)) * 14;
     const cardW = 238;
     const cardH = 102;
     roundRect(cardX, cardY, cardW, cardH, 12);
-    ctx.fillStyle = 'rgba(7,28,49,0.80)';
+    ctx.fillStyle = 'rgba(7,19,32,0.82)';
     ctx.fill();
     ctx.strokeStyle = analysis.team === 'you' ? 'rgba(255,120,107,0.55)' : 'rgba(255,214,90,0.55)';
     ctx.lineWidth = 1;
@@ -1347,7 +1656,7 @@ function drawHud() {
     ctx.fill();
     ctx.font = '800 10.5px system-ui, sans-serif';
     ctx.fillStyle = UI_TEAM[analysis.team];
-    ctx.fillText(`LAST SHOT · ${analysis.team === 'you' ? 'YOU' : 'AI'}`, cardX + 27, cardY + 24);
+    ctx.fillText(`LAST SHOT · ${analysis.team === 'you' ? 'YOU' : rival().surname.toUpperCase()}`, cardX + 27, cardY + 24);
     ctx.font = '800 19px system-ui, sans-serif';
     ctx.fillStyle = '#eaf4ff';
     ctx.fillText(analysis.type, cardX + 16, cardY + 50);
@@ -1359,18 +1668,20 @@ function drawHud() {
     ctx.restore();
   }
 
+}
+function drawControlStrip() {
   // Instruction line, deliberately quieter than the ice.
-  ctx.fillStyle = 'rgba(234,244,255,0.88)';
-  ctx.font = '500 17px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(238,243,247,0.90)';
+  ctx.font = `italic 500 17px ${SERIF}`;
   ctx.textAlign = 'center';
   ctx.fillText(message, W / 2, 663);
   ctx.textAlign = 'left';
   // Bottom control strip: grouped keycaps with real breathing room between
   // groups, small faded labels, and a proper curl gauge at the right end.
-  roundRect(46, 678, 1188, 36, 12);
-  ctx.fillStyle = 'rgba(6,24,43,0.68)';
+  roundRect(46, 678, 1188, 36, 10);
+  ctx.fillStyle = 'rgba(7,19,32,0.55)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(140,195,245,0.26)';
+  ctx.strokeStyle = 'rgba(190,214,234,0.14)';
   ctx.lineWidth = 1;
   ctx.stroke();
   let kx = 64;
@@ -1413,7 +1724,7 @@ function drawHud() {
   const knobX = 1129 + curl * 56;
   ctx.beginPath();
   ctx.arc(knobX, 696, 8, 0, Math.PI * 2);
-  ctx.fillStyle = Math.abs(curl) > 0.05 ? '#ffd34d' : '#57b6ff';
+  ctx.fillStyle = Math.abs(curl) > 0.05 ? '#d8b56a' : '#8fb6d6';
   ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.85)';
   ctx.lineWidth = 1.4;
@@ -1422,38 +1733,31 @@ function drawHud() {
   ctx.arc(knobX - 2.5, 693.5, 2.4, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
   ctx.fill();
+}
+function drawPowerMeter() {
   // Power meter while charging, above the strip.
   if (charging) {
-    roundRect(440, 606, 400, 16, 8);
+    roundRect(440, 574, 400, 16, 8);
     ctx.fillStyle = 'rgba(6,24,43,0.7)';
     ctx.fill();
     const grad = ctx.createLinearGradient(440, 0, 840, 0);
-    grad.addColorStop(0, '#57d977');
-    grad.addColorStop(0.6, '#ffd34d');
-    grad.addColorStop(1, '#ff5a47');
-    roundRect(440, 606, 400 * power / 100, 16, 8);
+    grad.addColorStop(0, '#7fb069');
+    grad.addColorStop(0.6, '#d8b56a');
+    grad.addColorStop(1, '#d84c38');
+    roundRect(440, 574, 400 * power / 100, 16, 8);
     ctx.fillStyle = grad;
     ctx.fill();
     ctx.font = '800 16px system-ui, sans-serif';
     const pct = `${Math.round(power)}%`;
-    roundRect(848, 604, ctx.measureText(pct).width + 16, 20, 10);
+    roundRect(848, 572, ctx.measureText(pct).width + 16, 20, 10);
     ctx.fillStyle = 'rgba(6,24,43,0.85)';
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(pct, 856, 619);
+    ctx.fillText(pct, 856, 587);
   }
+}
+function drawSweepTag() {
   if (sweeping && moving && moving.team === 'you') {
-    // Broom head sweeping in front of the stone.
-    ctx.save();
-    ctx.translate(moving.x + 25, moving.y);
-    ctx.rotate(Math.sin(performance.now() / 45) * 0.5);
-    ctx.fillStyle = '#c98a3d';
-    roundRect(-3.5, -30, 7, 40, 3.5);
-    ctx.fill();
-    ctx.fillStyle = '#57b6ff';
-    roundRect(-14, 7, 28, 11, 5);
-    ctx.fill();
-    ctx.restore();
     // Small tag tucked beside the broom, not a banner over the ice.
     ctx.font = '800 10.5px system-ui, sans-serif';
     const w = ctx.measureText('SWEEPING').width + 20;
@@ -1462,55 +1766,387 @@ function drawHud() {
     roundRect(tagX, tagY, w, 19, 9.5);
     ctx.fillStyle = 'rgba(6,24,43,0.78)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,211,77,0.6)';
+    ctx.strokeStyle = 'rgba(216,181,106,0.6)';
     ctx.lineWidth = 1;
     ctx.stroke();
-    ctx.fillStyle = '#ffd34d';
+    ctx.fillStyle = '#d8b56a';
     ctx.textAlign = 'center';
     ctx.fillText('SWEEPING', tagX + w / 2, tagY + 13.5);
     ctx.textAlign = 'left';
   }
+}
+function drawBannerStrip() {
   if (banner && performance.now() < bannerUntil) {
     // End-of-end result sits in the empty band above the sheet, off the ice.
-    ctx.font = '800 21px system-ui, sans-serif';
-    const w = ctx.measureText(banner).width + 44;
-    roundRect((W - w) / 2, 100, w, 38, 19);
+    ctx.font = `600 20px ${SERIF}`;
+    const w = ctx.measureText(banner).width + 48;
+    const drop = (1 - spring((performance.now() - bannerAt) / 380)) * -12;
+    roundRect((W - w) / 2, 100 + drop, w, 38, 19);
     ctx.fillStyle = 'rgba(6,24,43,0.88)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,211,77,0.65)';
+    ctx.strokeStyle = 'rgba(216,181,106,0.65)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
-    ctx.fillStyle = '#ffd34d';
+    ctx.fillStyle = '#d8b56a';
     ctx.textAlign = 'center';
-    ctx.fillText(banner, W / 2, 126);
-    ctx.textAlign = 'left';
-  }
-  if (gameOver) {
-    roundRect(196, 268, 500, 190, 22);
-    ctx.fillStyle = 'rgba(6,24,43,0.9)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,211,77,0.85)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffd34d';
-    ctx.font = '800 44px system-ui, sans-serif';
-    ctx.fillText(score.you > score.ai ? 'You win!' : score.ai > score.you ? 'AI wins' : 'A draw', 446, 340);
-    ctx.fillStyle = '#eaf4ff';
-    ctx.font = '700 30px system-ui, sans-serif';
-    ctx.fillText(`Final score  You ${score.you} – ${score.ai} AI`, 446, 390);
-    ctx.font = '500 18px system-ui, sans-serif';
-    ctx.fillText('Press R for a rematch', 446, 428);
+    ctx.fillText(banner, W / 2, 126 + drop);
     ctx.textAlign = 'left';
   }
 }
+function drawMatchResult() {
+  const result = matchResult || { headline: 'Match over', sub: '', nextRival: null };
+  const grow = 0.94 + 0.06 * spring((performance.now() - (result.shownAt || 0)) / 520);
+  ctx.save();
+  ctx.translate(416, 358);
+  ctx.scale(grow, grow);
+  ctx.translate(-416, -358);
+  ctx.globalAlpha = easeOut((performance.now() - (result.shownAt || 0)) / 300);
+  roundRect(138, 246, 556, 224, 14);
+  ctx.fillStyle = 'rgba(7,19,32,0.94)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(216,181,106,0.75)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  roundRect(146, 254, 540, 208, 10);
+  ctx.strokeStyle = 'rgba(216,181,106,0.28)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(216,181,106,0.85)';
+  ctx.font = '600 12px system-ui, sans-serif';
+  ctx.fillText(`${rival().venue.toUpperCase()}  ·  ${ice().name.toUpperCase()} ICE`, 416, 284);
+  ctx.fillStyle = GOLD;
+  ctx.font = `600 40px ${SERIF}`;
+  ctx.fillText(result.headline, 416, 332);
+  ctx.fillStyle = PAPER;
+  ctx.font = `500 28px ${SERIF}`;
+  ctx.fillText(`You ${score.you} – ${score.ai} ${rival().short}`, 416, 374);
+  ctx.font = '500 16.5px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(234,244,255,0.88)';
+  ctx.fillText(result.sub, 416, 406);
+  ctx.font = '700 15px system-ui, sans-serif';
+  ctx.fillStyle = '#d8b56a';
+  ctx.fillText(result.nextRival
+    ? `Enter — face ${result.nextRival.short} next   ·   R rematch   ·   L ladder`
+    : 'R rematch   ·   L ladder', 416, 442);
+  ctx.textAlign = 'left';
+  ctx.restore();
+}
+function drawIceChip() {
+  // The venue's ice, quantified, where a broadcast puts conditions.
+  const label = `${ice().name.toUpperCase()} ICE · friction x${ice().friction.toFixed(2)} · curl x${ice().curl.toFixed(2)}`;
+  ctx.font = '600 12px system-ui, sans-serif';
+  const w = ctx.measureText(label).width + 40;
+  const x = 462 - w / 2;
+  roundRect(x, 22, w, 28, 14);
+  ctx.fillStyle = 'rgba(7,19,32,0.66)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(127,176,216,0.32)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + 16, 36, 5, 0, Math.PI * 2);
+  ctx.fillStyle = '#7fb0d8';
+  ctx.fill();
+  ctx.fillStyle = 'rgba(205,226,242,0.92)';
+  ctx.fillText(label, x + 28, 41);
+}
+function drawHud() {
+  if (screen === 'ladder') { drawLadderScreen(); return; }
+  drawTitleBlock();
+  drawIceChip();
+  drawScoreboard();
+  drawAiCallout();
+  drawAnalysisCard();
+  drawControlStrip();
+  drawPowerMeter();
+  drawSweepTag();
+  drawBannerStrip();
+  if (gameOver) drawMatchResult();
+}
+// === athletes =================================================================
+// Flat-silhouette players in team kit: the thrower crouched at the hack, a
+// sweeper skating beside the sliding stone with the broom working, and both
+// skips stationed at the house. Chunky shapes, ground shadows, no stick men.
+function drawAthlete(x, y, team, pose, dir = 1, t = 0) {
+  const kit = TEAMS[team];
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir, 1);
+  // Ground shadow.
+  ctx.beginPath();
+  ctx.ellipse(2, 36, 30, 7.5, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(16,44,72,0.24)';
+  ctx.fill();
+  const limb = (x1, y1, x2, y2, w, color) => {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = w;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  };
+  const trousers = '#16283d';
+  const skin = '#d9a37e';
+  let hip; let shoulder; let head;
+  if (pose === 'throw') {
+    hip = [-16, 0]; shoulder = [6, -14]; head = [15, -27];
+    limb(...hip, 4, 18, 11, trousers); limb(4, 18, 20, 31, 10, trousers); // slide leg
+    limb(...hip, -32, 14, 11, trousers); limb(-32, 14, -46, 24, 10, trousers); // trailing leg
+    limb(20, 31, 29, 33, 7, '#0e1c2e'); limb(-46, 24, -54, 28, 7, '#0e1c2e'); // shoes
+  } else if (pose === 'sweep') {
+    const stride = Math.sin(t / 150) * 7;
+    hip = [-2, 4]; shoulder = [10, -20]; head = [15, -34];
+    limb(...hip, -10 - stride, 20, 11, trousers); limb(-10 - stride, 20, -14 - stride, 35, 10, trousers);
+    limb(...hip, 12 + stride, 20, 11, trousers); limb(12 + stride, 20, 18 + stride, 35, 10, trousers);
+    limb(-14 - stride, 35, -6 - stride, 36, 7, '#0e1c2e');
+    limb(18 + stride, 35, 27 + stride, 36, 7, '#0e1c2e');
+  } else { // skip, standing at the house
+    hip = [0, 6]; shoulder = [2, -22]; head = [4, -37];
+    limb(...hip, -7, 21, 11, trousers); limb(-7, 21, -9, 36, 10, trousers);
+    limb(...hip, 9, 21, 11, trousers); limb(9, 21, 13, 36, 10, trousers);
+    limb(-9, 36, -1, 37, 7, '#0e1c2e'); limb(13, 36, 21, 37, 7, '#0e1c2e');
+  }
+  // Torso: team jacket with a white chest stripe.
+  limb(...hip, ...shoulder, 19, kit.dark);
+  limb(hip[0] + 3, hip[1] - 4, shoulder[0] + 3, shoulder[1] + 3, 3.5, 'rgba(255,255,255,0.55)');
+  // Head with team cap.
+  ctx.beginPath();
+  ctx.arc(head[0], head[1], 10.5, 0, Math.PI * 2);
+  ctx.fillStyle = skin;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(head[0], head[1] - 1.5, 10.5, Math.PI * 1.02, Math.PI * 2.02);
+  ctx.fillStyle = kit.dark;
+  ctx.fill();
+  ctx.fillStyle = kit.dark;
+  roundRect(head[0] + 4, head[1] - 5, 13, 4.5, 2.2); // cap brim
+  ctx.fill();
+  // Arms and broom per pose.
+  if (pose === 'throw') {
+    limb(...shoulder, 24, -2, 9, kit.dark); limb(24, -2, 38, 12, 8, kit.dark);
+    ctx.beginPath(); ctx.arc(39, 13, 4.6, 0, Math.PI * 2); ctx.fillStyle = skin; ctx.fill();
+    limb(...shoulder, -12, -4, 9, kit.dark); limb(-12, -4, -24, 6, 8, kit.dark);
+  } else if (pose === 'sweep') {
+    const work = sweeping && moving && moving.team === team;
+    const osc = Math.sin(t / (work ? 55 : 130)) * (work ? 13 : 8);
+    const gripTop = [27, -8];
+    const gripLow = [33, 6];
+    const broomHead = [52 + osc, 31];
+    limb(...shoulder, 20, -12, 9, kit.dark); limb(20, -12, ...gripTop, 8, kit.dark);
+    limb(...shoulder, 22, -2, 9, kit.dark); limb(22, -2, ...gripLow, 8, kit.dark);
+    limb(gripTop[0] - 6, gripTop[1] - 9, broomHead[0], broomHead[1] - 4, 4.5, '#8a5a2b');
+    ctx.save();
+    ctx.translate(broomHead[0], broomHead[1]);
+    ctx.rotate(osc * 0.012);
+    ctx.fillStyle = '#5d84a8';
+    roundRect(-17, -5, 34, 11, 5);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    roundRect(-17, 3.5, 34, 3, 1.5);
+    ctx.fill();
+    ctx.restore();
+  } else { // skip: one arm pointing the line, broom planted in the other
+    const bob = Math.sin(t / 420) * 2.5;
+    limb(...shoulder, 20, -18 + bob, 9, kit.dark);
+    limb(20, -18 + bob, 36, -24 + bob, 8, kit.dark);
+    ctx.beginPath(); ctx.arc(37, -24 + bob, 4.6, 0, Math.PI * 2); ctx.fillStyle = skin; ctx.fill();
+    limb(...shoulder, -11, -8, 9, kit.dark); limb(-11, -8, -15, 4, 8, kit.dark);
+    limb(-15, -14, -15, 30, 4.5, '#8a5a2b');
+    ctx.fillStyle = '#5d84a8';
+    roundRect(-29, 28, 28, 10, 5);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+function drawAthletes() {
+  const t = performance.now();
+  // Both skips stationed beyond the house, pointing the line.
+  drawAthlete(HOUSE.x + 168, HOUSE.y - 104, 'ai', 'skip', -1, t);
+  drawAthlete(HOUSE.x + 168, HOUSE.y + 104, 'you', 'skip', -1, t + 700);
+  // Thrower at the hack: crouched over the stone while aiming, standing to
+  // watch once it slides.
+  const throwerTeam = moving ? moving.team : turn;
+  if (!gameOver) {
+    drawAthlete(HACK.x - 46, HACK.y - 6, throwerTeam,
+      moving || busy ? 'skip' : 'throw', 1, t);
+  }
+}
+function drawSweeper() {
+  if (!moving || moving.out) return;
+  const below = moving.y < 520;
+  const x = clamp(moving.x - 74, SHEET.left + 60, SHEET.right - 90);
+  const y = clamp(moving.y + (below ? 30 : -66), SHEET.top + 70, SHEET.bottom - 60);
+  drawAthlete(x, y, moving.team, 'sweep', 1, performance.now());
+}
+
+// === Frostline ladder screen ====================================================
+function ladderCardRect(i) {
+  return { x: 64 + (i % 3) * 392, y: 158 + Math.floor(i / 3) * 222, w: 368, h: 204 };
+}
+function wrapText(text, x, y, maxWidth, lineHeight) {
+  const words = text.split(' ');
+  let line = '';
+  let yy = y;
+  for (const word of words) {
+    const trial = line ? `${line} ${word}` : word;
+    if (ctx.measureText(trial).width > maxWidth && line) {
+      ctx.fillText(line, x, yy);
+      line = word;
+      yy += lineHeight;
+    } else line = trial;
+  }
+  if (line) ctx.fillText(line, x, yy);
+  return yy;
+}
+function drawLadderScreen() {
+  ctx.fillStyle = 'rgba(4,12,22,0.80)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = PAPER;
+  ctx.font = `600 46px ${SERIF}`;
+  ctx.fillText('Curl ', 64, 74);
+  ctx.fillStyle = GOLD;
+  ctx.font = `italic 600 46px ${SERIF}`;
+  ctx.fillText('Clash', 64 + ctx.measureText('Curl ').width, 74);
+  ctx.font = '600 12px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(216,181,106,0.78)';
+  ctx.fillText('F R O S T L I N E    C H A M P I O N S H I P', 66, 104);
+  const beatenCount = beaten.filter(Boolean).length;
+  ctx.textAlign = 'right';
+  ctx.font = `600 17px ${SERIF}`;
+  ctx.fillStyle = PAPER;
+  ctx.fillText(beatenCount === RIVALS.length
+    ? 'CHAMPION — all six rivals beaten'
+    : `${beatenCount} of ${RIVALS.length} rivals beaten`, 1216, 66);
+  ctx.font = '500 15px system-ui, sans-serif';
+  ctx.fillStyle = MUTED;
+  ctx.fillText('Six 60-second duels. Beat a rival to unlock the next sheet.', 1216, 92);
+  ctx.textAlign = 'left';
+  RIVALS.forEach((r, i) => {
+    const card = ladderCardRect(i);
+    const locked = i >= unlockedCount;
+    const selected = i === ladderSel;
+    const cardIce = ICE_CONDITIONS[r.ice];
+    const lift = selected ? spring((performance.now() - selAt) / 420) : 0;
+    const cy = card.y - lift * 4;
+    roundRect(card.x, cy + 6, card.w, card.h, 12);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fill();
+    roundRect(card.x, cy, card.w, card.h, 12);
+    const grad = ctx.createLinearGradient(card.x, cy, card.x, cy + card.h);
+    grad.addColorStop(0, locked ? 'rgba(13,28,44,0.94)' : 'rgba(18,40,62,0.95)');
+    grad.addColorStop(1, 'rgba(7,19,32,0.96)');
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.strokeStyle = selected ? 'rgba(216,181,106,0.9)' : HAIRLINE;
+    ctx.lineWidth = selected ? 1.6 : 1;
+    ctx.stroke();
+    if (selected) { // champagne top rule marks the chosen duel
+      ctx.fillStyle = GOLD;
+      ctx.fillRect(card.x + 24, cy, 44, 2);
+    }
+    ctx.save();
+    if (locked) ctx.globalAlpha = 0.55;
+    // Rank as a quiet serif numeral; a small gold tick once beaten.
+    ctx.fillStyle = beaten[i] ? GOLD : 'rgba(226,235,243,0.45)';
+    ctx.font = `italic 600 26px ${SERIF}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(String(i + 1), card.x + 34, cy + 44);
+    if (beaten[i]) {
+      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.fillStyle = '#8fbf7f';
+      ctx.fillText('✓', card.x + 34, cy + 64);
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = PAPER;
+    ctx.font = `600 25px ${SERIF}`;
+    if (ctx.measureText(r.name).width > card.w - 158) ctx.font = `600 21px ${SERIF}`;
+    ctx.fillText(r.name, card.x + 66, cy + 36);
+    ctx.fillStyle = 'rgba(216,181,106,0.92)';
+    const titleLine = `${r.title} · ${r.style}`;
+    ctx.font = `italic 500 14.5px ${SERIF}`;
+    if (ctx.measureText(titleLine).width > card.w - 158) ctx.font = `italic 500 12.5px ${SERIF}`;
+    ctx.fillText(titleLine, card.x + 66, cy + 58);
+    ctx.textAlign = 'right';
+    ctx.font = '600 10.5px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(226,235,243,0.50)';
+    ctx.fillText('RATING', card.x + card.w - 20, cy + 28);
+    ctx.font = `600 27px ${SERIF}`;
+    ctx.fillStyle = PAPER;
+    ctx.fillText(String(r.rating), card.x + card.w - 20, cy + 56);
+    ctx.textAlign = 'left';
+    ctx.font = '600 13.5px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(238,243,247,0.88)';
+    ctx.fillText(`${r.venue}`, card.x + 24, cy + 88);
+    ctx.fillStyle = 'rgba(160,196,226,0.85)';
+    ctx.fillText(`${cardIce.name} ice · friction x${cardIce.friction.toFixed(2)} · curl x${cardIce.curl.toFixed(2)}`,
+      card.x + 24, cy + 110);
+    ctx.font = '500 14px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(234,244,255,0.72)';
+    wrapText(locked ? cardIce.note : r.bio, card.x + 24, cy + 134, card.w - 48, 19);
+    ctx.restore();
+    // Status line.
+    ctx.font = '700 11.5px system-ui, sans-serif';
+    if (beaten[i]) {
+      ctx.fillStyle = '#8fbf7f';
+      ctx.fillText('B E A T E N  —  rematch any time', card.x + 24, cy + card.h - 18);
+    } else if (!locked) {
+      ctx.fillStyle = '#d8b56a';
+      ctx.fillText(selected ? 'ENTER OR CLICK TO DUEL  →' : 'NEXT UP — ready when you are',
+        card.x + 24, cy + card.h - 18);
+    } else {
+      ctx.fillStyle = 'rgba(234,244,255,0.55)';
+      ctx.fillText(`LOCKED — beat ${RIVALS[i - 1].short} first`, card.x + 24, cy + card.h - 18);
+      // Padlock glyph.
+      const lx = card.x + card.w - 40;
+      const ly = cy + card.h - 34;
+      ctx.strokeStyle = 'rgba(216,181,106,0.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(lx + 9, ly + 2, 7, Math.PI, 0);
+      ctx.stroke();
+      roundRect(lx, ly + 2, 18, 15, 3);
+      ctx.fillStyle = 'rgba(216,181,106,0.75)';
+      ctx.fill();
+    }
+  });
+  ctx.textAlign = 'center';
+  ctx.font = '500 14px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(226,235,243,0.72)';
+  ctx.fillText('Arrow keys select · Enter or click starts the duel · M mute', W / 2, 640);
+  ctx.font = '400 12.5px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(226,235,243,0.45)';
+  ctx.fillText('In a duel: mouse aims, hold to charge, A/D curl, hold S to sweep, R rematch, L ladder', W / 2, 666);
+  ctx.textAlign = 'left';
+}
+function ladderClick(pos) {
+  for (let i = 0; i < RIVALS.length; i++) {
+    const card = ladderCardRect(i);
+    if (pos.x >= card.x && pos.x <= card.x + card.w && pos.y >= card.y && pos.y <= card.y + card.h) {
+      ladderSel = i;
+      sheetImage = null;
+      if (i < unlockedCount) startMatch(i);
+      else announceStatus(`${RIVALS[i].name} is locked. Beat ${RIVALS[i - 1].short} first.`);
+      return;
+    }
+  }
+}
+
 function draw() {
   ctx.save();
   if (shake > 0.1) {
     ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
   }
   drawSheet();
+  if (screen === 'ladder') {
+    ctx.restore();
+    drawHud();
+    drawTransition();
+    return;
+  }
   if (turn === 'you' && !busy && !gameOver) predictPath();
+  drawAthletes();
   // Small contact shadows where stones touch, so a cluster reads front-to-back
   // instead of merging into one blob.
   for (let i = 0; i < stones.length; i++) {
@@ -1533,6 +2169,7 @@ function draw() {
   }
   // Painter's order: stones lower on the sheet overlap stones behind them.
   for (const s of [...stones].sort((a, b) => a.y - b.y)) drawStone(s);
+  drawSweeper();
   if (turn === 'you' && !busy && !gameOver) {
     drawStone({ x: HACK.x, y: HACK.y, team: 'you', spin: curl * 0.7, out: false });
   }
@@ -1541,6 +2178,13 @@ function draw() {
   if (gameOver || (analysis && performance.now() < analysis.until)) drawScoringLines();
   ctx.restore();
   drawHud();
+  drawTransition();
+}
+function drawTransition() {
+  const t = (performance.now() - transitionAt) / 380;
+  if (t >= 1) return;
+  ctx.fillStyle = `rgba(4,12,22,${0.55 * (1 - easeOut(t))})`;
+  ctx.fillRect(0, 0, W, H);
 }
 
 // === input ====================================================================
@@ -1552,7 +2196,7 @@ function pointerPos(event) {
   };
 }
 function beginCharge() {
-  if (turn !== 'you' || busy || gameOver) return;
+  if (screen !== 'match' || turn !== 'you' || busy || gameOver) return;
   charging = true;
   power = 0;
   powerDir = 1;
@@ -1562,22 +2206,50 @@ function releaseThrow() {
   charging = false;
   const angle = Math.atan2(aim.y - HACK.y, aim.x - HACK.x);
   const speed = 130 + power / 100 * 330;
-  say(power > 86 ? 'Big weight — takeout pace! Hold S to sweep it straight.'
+  announceStatus(power > 86 ? 'Big weight — takeout pace! Hold S to sweep it straight.'
     : power < 34 ? 'Soft draw weight… sweep to stretch it.'
     : 'Good weight. Hold S to sweep it home!');
   throwStone('you', angle, speed, curl, power > 86 ? 'Takeout' : power < 34 ? 'Guard / draw' : 'Draw');
   power = 0;
 }
 canvas.addEventListener('pointermove', (e) => { aim = pointerPos(e); });
-canvas.addEventListener('pointerdown', (e) => { aim = pointerPos(e); beginCharge(); });
+canvas.addEventListener('pointerdown', (e) => {
+  aim = pointerPos(e);
+  if (screen === 'ladder') { ladderClick(aim); return; }
+  beginCharge();
+});
 window.addEventListener('pointerup', releaseThrow);
 window.addEventListener('keydown', (e) => {
+  if (screen === 'ladder') {
+    const move = (d) => {
+      ladderSel = clamp(ladderSel + d, 0, RIVALS.length - 1);
+      selAt = performance.now();
+      sheetImage = null;
+    };
+    if (e.code === 'ArrowLeft') move(-1);
+    if (e.code === 'ArrowRight') move(1);
+    if (e.code === 'ArrowUp') move(-3);
+    if (e.code === 'ArrowDown') move(3);
+    if (/^Digit[1-6]$/.test(e.code)) { ladderSel = Number(e.code.slice(5)) - 1; selAt = performance.now(); }
+    if (e.code === 'Enter' || e.code === 'Space') {
+      e.preventDefault();
+      if (ladderSel < unlockedCount) startMatch(ladderSel);
+      else announceStatus(`${RIVALS[ladderSel].name} is locked. Beat ${RIVALS[ladderSel - 1].short} first.`);
+    }
+    if (e.code === 'KeyM') { muted = !muted; announceStatus(muted ? 'Sound off.' : 'Sound on.'); }
+    return;
+  }
+  if (e.code === 'KeyL' || e.code === 'Escape') { toLadder(); return; }
+  if (e.code === 'Enter' && gameOver && matchResult && matchResult.nextRival) {
+    startMatch(rivalIndex + 1);
+    return;
+  }
   if (e.code === 'KeyA' || e.code === 'ArrowLeft') curl = clamp(curl - 0.12, -1, 1);
   if (e.code === 'KeyD' || e.code === 'ArrowRight') curl = clamp(curl + 0.12, -1, 1);
   if (e.code === 'KeyS' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') sweeping = true;
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) beginCharge(); }
   if (e.code === 'KeyR') { clearTimeout(endTimer); resetMatch(); }
-  if (e.code === 'KeyM') { muted = !muted; say(muted ? 'Sound off.' : 'Sound on.'); }
+  if (e.code === 'KeyM') { muted = !muted; announceStatus(muted ? 'Sound off.' : 'Sound on.'); }
 });
 window.addEventListener('keyup', (e) => {
   if (e.code === 'KeyS' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') sweeping = false;
@@ -1585,48 +2257,46 @@ window.addEventListener('keyup', (e) => {
 });
 
 // --- screenshot scenes ------------------------------------------------------------
-// ?shot=start|play|end renders a real mid-game frame from the game's own
-// state (stones placed by the same rules), so the cover shows the actual game.
-function place(team, x, y, spin = 0) {
+// ?shot=cover|ladder|odds|champion renders real frames from the game's own
+// state — the same ladder, physics and graphics a player sees — bypassing
+// nothing but the wait. The cover leads: a decisive sweeping moment in a
+// packed arena, house crowded, match on the line.
+function placeStone(team, x, y, spin = 0) {
   stones.push({ x, y, vx: 0, vy: 0, curl: 0, team, spin, out: false });
   thrown[team] += 1;
 }
 function shotScene(name) {
   clearTimeout(endTimer);
-  if (name === 'start') {
-    score = { you: 2, ai: 0 };
-    endScores = [{ you: 2, ai: 0 }];
-    endNo = 2;
-    hammer = 'ai';
-    turn = 'you';
-    busy = false;
-    place('you', HOUSE.x + 8, HOUSE.y - 48, 0.6);
-    place('ai', HOUSE.x + 38, HOUSE.y + 27, -0.4);
-    place('you', HOUSE.x - 198, HOUSE.y + 66, 0.2); // guard
-    place('ai', HOUSE.x - 84, HOUSE.y - 70, 0.9);
-    thrown = { you: 2, ai: 2 };
-    aim = { x: HOUSE.x - 6, y: HOUSE.y - 44 };
-    curl = 0.35;
-    // Frozen mid-charge at draw weight: power meter up, Shot Odds cloud live.
-    charging = true;
-    power = 57;
-    say('Your throw. Aim with the mouse, hold to charge, release to deliver.');
-  } else if (name === 'play') {
-    score = { you: 2, ai: 2 };
-    endScores = [{ you: 2, ai: 0 }, { you: 0, ai: 2 }];
+  const scene = { start: 'odds', play: 'cover', end: 'champion' }[name] || name;
+  if (scene === 'ladder') {
+    beaten = [true, true, true, false, false, false];
+    unlockedCount = 4;
+    ladderSel = 3;
+    screen = 'ladder';
+    sheetImage = null;
+    announceStatus('Frostline Championship ladder. Choose your rival.');
+  } else if (scene === 'cover') {
+    // Decisive moment vs Marcus Reid on fast ice: end 3, tied 3-3, Marcus
+    // counts one with six stones crowding the house, and your hammer stone
+    // sliding in under the broom, a metre from the stone it must beat.
+    beaten = [true, true, true, false, false, false];
+    unlockedCount = 4;
+    applyRival(3);
+    screen = 'match';
+    score = { you: 3, ai: 3 };
+    endScores = [{ you: 2, ai: 0 }, { you: 1, ai: 3 }];
     endNo = 3;
     hammer = 'you';
     turn = 'you';
-    // Decisive moment, last end, 2-2: the AI counts one with two more
-    // stones tight around the button, guards up, and your hammer stone
-    // sliding in under the broom, ~90px from the stone it must beat.
-    place('ai', HOUSE.x - 14, HOUSE.y + 10, -0.7); // AI counts this one
-    place('you', HOUSE.x + 30, HOUSE.y - 24, 0.8); // your best, second
-    place('ai', HOUSE.x - 46, HOUSE.y - 34, 0.3); // third, tight
-    place('you', HOUSE.x - 212, HOUSE.y + 46, -0.2); // your guard
-    place('ai', HOUSE.x - 176, HOUSE.y - 74, 1.1); // AI guard
+    placeStone('ai', HOUSE.x - 14, HOUSE.y + 10, -0.7); // Marcus counts this one
+    placeStone('you', HOUSE.x + 32, HOUSE.y - 26, 0.8); // your best, second
+    placeStone('ai', HOUSE.x - 48, HOUSE.y - 36, 0.3); // third, tight
+    placeStone('you', HOUSE.x + 66, HOUSE.y + 44, 1.4); // fourth, in the eight-foot
+    placeStone('you', HOUSE.x - 214, HOUSE.y + 48, -0.2); // your guard
+    placeStone('ai', HOUSE.x - 178, HOUSE.y - 76, 1.1); // his guard
+    placeStone('ai', HOUSE.x + 104, HOUSE.y - 66, -1.2); // back of the house
     thrown = { you: 4, ai: 4 }; // hammer stone sliding, none left
-    const slider = { x: HOUSE.x - 98, y: HOUSE.y + 46, vx: 120, vy: -18, curl: 0.3, team: 'you', spin: 1.2, out: false };
+    const slider = { x: HOUSE.x - 104, y: HOUSE.y + 48, vx: 120, vy: -18, curl: 0.3, team: 'you', spin: 1.2, out: false };
     stones.push(slider);
     moving = slider;
     busy = true;
@@ -1639,41 +2309,58 @@ function shotScene(name) {
         life: 1 - i / 150,
       });
     }
-    // Frozen juice: sweeping spray at the broom, and the AI's last shot
-    // analysis, faded while your hammer stone slides.
-    spray(slider.x + 26, slider.y, 26, 80);
-    spray(HOUSE.x - 14, HOUSE.y + 10, 12, 55, '255,217,77');
-    const replay = [];
-    for (let i = 0; i <= 40; i++) {
-      const t = i / 40;
-      replay.push({
-        x: HACK.x + (HOUSE.x - 14 - HACK.x) * t,
-        y: HACK.y + (HOUSE.y + 10 - HACK.y) * t + Math.sin(t * Math.PI) * 40,
-      });
-    }
-    analysis = {
-      team: 'ai', type: 'Draw', distCm: 21, rank: 1,
-      outcome: 'In the house', path: replay,
-      shownAt: performance.now() - 1000,
-      until: performance.now() + 60000,
-    };
-    say('Sweep! Beat the yellow stone and the match is yours.');
-  } else if (name === 'end') {
+    spray(slider.x + 30, slider.y + 14, 30, 85);
+    spray(HOUSE.x - 14, HOUSE.y + 10, 12, 55, '216,181,106');
+    announceStatus('Sweep! Beat Marcus\'s stone and the match is yours.');
+  } else if (scene === 'odds') {
+    // Shot Odds against Yuki Tanaka on keen ice: charging a draw, the Monte
+    // Carlo landing cloud pooled around the button.
+    beaten = [true, true, true, true, false, false];
+    unlockedCount = 5;
+    applyRival(4);
+    screen = 'match';
+    score = { you: 2, ai: 1 };
+    endScores = [{ you: 2, ai: 1 }];
+    endNo = 2;
+    hammer = 'ai';
+    turn = 'you';
+    busy = false;
+    placeStone('ai', HOUSE.x + 10, HOUSE.y - 42, 0.6);
+    placeStone('you', HOUSE.x + 42, HOUSE.y + 30, -0.4);
+    placeStone('you', HOUSE.x - 200, HOUSE.y + 64, 0.2); // guard
+    placeStone('ai', HOUSE.x - 86, HOUSE.y - 72, 0.9);
+    thrown = { you: 2, ai: 2 };
+    aim = { x: HOUSE.x - 26, y: HOUSE.y - 62 };
+    curl = 0.35;
+    charging = true;
+    power = 47;
+    announceStatus('Your throw. Aim with the mouse, hold to charge, release to deliver.');
+  } else if (scene === 'champion') {
+    // The trophy frame: Ingrid Halvorsen beaten on championship ice, you lie
+    // three, measurement lines on the counting stones, ladder complete.
+    beaten = [true, true, true, true, true, true];
+    unlockedCount = 6;
+    applyRival(5);
+    screen = 'match';
     score = { you: 5, ai: 3 };
     endScores = [{ you: 2, ai: 0 }, { you: 0, ai: 3 }, { you: 3, ai: 0 }];
     endNo = 3;
     hammer = 'ai';
     turn = 'ai';
-    // You lie three: measurement lines run to all three red stones.
-    place('you', HOUSE.x - 16, HOUSE.y - 10, 0.5);
-    place('you', HOUSE.x + 52, HOUSE.y + 34, -0.6);
-    place('you', HOUSE.x - 64, HOUSE.y + 60, 0.1);
-    place('ai', HOUSE.x + 96, HOUSE.y - 58, 0.9);
-    place('ai', HOUSE.x - 64, HOUSE.y - 96, -0.3);
+    placeStone('you', HOUSE.x - 16, HOUSE.y - 10, 0.5);
+    placeStone('you', HOUSE.x + 52, HOUSE.y + 34, -0.6);
+    placeStone('you', HOUSE.x - 64, HOUSE.y + 60, 0.1);
+    placeStone('ai', HOUSE.x + 96, HOUSE.y - 58, 0.9);
+    placeStone('ai', HOUSE.x - 64, HOUSE.y - 96, -0.3);
     thrown = { you: 4, ai: 4 };
     gameOver = true;
     busy = true;
-    say('Final score 5–3. You win the match! Press R to play again.');
+    matchResult = {
+      headline: 'FROSTLINE CHAMPION!',
+      sub: 'You conquered all six rivals. The Frostline trophy is yours.',
+      nextRival: null,
+    };
+    announceStatus('Final score 5–3. Frostline Champion! Press R for a rematch, L for the ladder.');
   }
 }
 
@@ -1682,12 +2369,12 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min((now - last) / 1000, 0.033);
   last = now;
-  if (charging && !params.get('shot')) {
+  if (charging && screen === 'match' && !params.get('shot')) {
     power += powerDir * dt * 82;
     if (power >= 100) { power = 100; powerDir = -1; }
     if (power <= 0) { power = 0; powerDir = 1; }
   }
-  if (!params.get('shot')) {
+  if (!params.get('shot') && screen === 'match') {
     physics(dt);
     updateParticles(dt);
   }
@@ -1696,8 +2383,9 @@ function loop(now) {
 }
 
 const shot = params.get('shot');
+loadProgress();
 if (shot) shotScene(shot);
-else resetMatch();
+else announceStatus('Frostline Championship ladder. Choose your rival.');
 requestAnimationFrame(loop);
 // Exposed for local play-testing and screenshot verification only.
 window.__curlClash = {
@@ -1714,4 +2402,16 @@ window.__curlClash = {
   get charging() { return charging; },
   get endScores() { return endScores; },
   get shotOdds() { return oddsCache; },
+  get screen() { return screen; },
+  get rivalIndex() { return rivalIndex; },
+  get rivalName() { return rival().name; },
+  get iceName() { return ice().name; },
+  get friction() { return iceFriction(); },
+  get curlFactor() { return iceCurl(); },
+  get unlockedCount() { return unlockedCount; },
+  get beaten() { return beaten; },
+  get ladderSel() { return ladderSel; },
+  get muted() { return muted; },
+  startMatch,
+  toLadder,
 };
