@@ -1,40 +1,38 @@
-// Curl Clash — Frostline Championship: a 60-second curling duel, six rivals deep.
+// Curl Clash — Frostline Fracture: cracking ice bends slow stones.
 //
-// Climb the Frostline ladder: six named rival skips, each defending a home
-// venue on its own sheet of ice — Club, Heavy, Curly, Fast, Keen and
-// Championship ice scale friction from x0.78 to x1.18 and curl from x0.80 to
-// x1.45, so weight and line must be relearned in every match. Beat a rival to
-// unlock the next; ladder progress persists in localStorage, fully offline.
+// The signature rule: a heavy takeout shatters the sheet. Impact above the
+// fracture threshold leaves a glowing crack network on the ice for the rest
+// of the end, and any slow stone crossing a crack is deflected sideways by
+// the broken surface. Shot Odds simulates the deflection, the rival skips
+// read the cracks before they throw, and the ice is re-flooded every end.
+//
+// Content, quantified: 12 named rival skips on a championship ladder, each
+// defending a home venue on one of 12 ice conditions (friction x0.72-x1.18,
+// curl x0.80-x1.55), 24 last-stone problems (one-stone endgame puzzles with
+// star ratings), 20 achievements and a career stats ledger. Ladder,
+// problem and achievement progress persist in localStorage, fully offline.
 // Every duel is three ends, four stones each, real curling scoring: only the
 // team closest to the button scores, one point per stone beating the
 // opponent's best, hammer to the loser of each end, blank ends keep it.
 //
-// Shot Odds is the signature graphic: while you aim, 96 Monte Carlo throws run
-// through the real physics — human error in weight, line and curl, collisions
-// included — painting the landing cloud on the ice with in-house and scoring
-// percentages. Measurement lines mark the stones that count once play stops,
-// and every resting stone gets a Shot Analysis card: type, centimetres from
-// the button, rank, outcome and trajectory replay.
-//
-// The rival skips play their styles: Pippa Lane draws metronome-true, Bruno
-// Kovac wrecks houses with takeouts, Sanna Lindqvist guards and freezes,
-// Marcus Reid hunts the hammer, Yuki Tanaka freezes with surgical weight and
-// champion Ingrid Halvorsen does all of it with the tightest error bars on
-// the ladder. Each announces its call in a broadcast strategy strip.
+// Shot Odds runs 96 Monte Carlo throws through the real physics — human
+// error, collisions and fracture deflection included — painting the landing
+// cloud on the ice. Counting stones wear gold outlines, measurement lines
+// mark who counts, a House Cam inset magnifies the button, weight reference
+// ticks (guard / draw / takeout) sit on the power meter, and every resting
+// stone gets a Shot Analysis card.
 //
 // Physics: friction scaled by the venue's ice, curl that bends harder as the
 // stone slows, sweeping that stretches and straightens the run, equal-mass
-// near-elastic stone collisions with impact-scaled clacks and ice spray.
-// Presentation: a quiet championship arena in one ink-navy family —
-// desaturated crowd terraces, hairline sponsor boards, liquid sheen bands
-// and flow lines poured into the ice, champagne gold as the single neutral
-// accent, serif display type over a broadcast scoreboard, spring-settled
-// panels and screen fades. Flat-silhouette athletes, granite stones with
-// polished metal rims. One canvas, WebAudio sound, zero assets, zero network.
+// near-elastic collisions, fracture deflection for slow stones on cracks.
+// Presentation: a quiet championship arena in one ink-navy family,
+// champagne gold as the single neutral accent, serif display type,
+// procedurally painted rival portraits, flat-silhouette athletes, granite
+// stones with polished metal rims. One canvas, WebAudio, zero assets.
 //
-// Controls: mouse aims, hold mouse/Space charges and release throws, A/D set
-// curl, hold S/Shift sweeps your sliding stone, R rematch, L ladder, M mute.
-// On the ladder screen: arrow keys select a rival, Enter or click to duel.
+// Controls: mouse aims, hold mouse/Space charges, A/D curl, hold S/Shift
+// sweeps, R rematch, L ladder, M mute. Ladder: arrows + Enter duel,
+// P opens the 24 problems, A opens achievements and career stats.
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -74,45 +72,88 @@ const spring = (t) => { const u = clamp(t, 0, 1); return 1 + 2.2 * Math.pow(u - 
 let transitionAt = -1e9; // screen-change fade start (settled by default)
 let selAt = -1e9; // ladder selection spring start
 
-// === Frostline Championship: rivals and ice ===================================
-// Six named rival skips form the championship ladder. Each defends a home
+// === rivals, venues and ice: 12 skips, 12 sheets ==============================
+// Twelve named rival skips form the championship ladder. Each defends a home
 // venue on a distinct sheet: ice friction scales the deceleration and ice
 // curl scales the lateral bend, so the identical throw travels and bends
 // differently in every match. A rival's error scales every AI aiming mistake
 // (1.15 for the opener down to 0.48 for the champion); tactic weights set how
-// eagerly that skip calls takeouts, guards and freezes.
+// eagerly that skip calls takeouts, guards and freezes. Faces are painted
+// procedurally from each rival's portrait recipe — skin, hair, hat, kit.
 const ICE_CONDITIONS = [
   { name: 'Club', friction: 1.00, curl: 1.00, note: 'True club ice — the honest baseline.' },
+  { name: 'Grainy', friction: 1.08, curl: 1.10, note: 'Pebbled grain grabs late. Trust the bend.' },
   { name: 'Heavy', friction: 1.18, curl: 0.80, note: 'Slow and straight. Hit it harder.' },
+  { name: 'Polished', friction: 0.80, curl: 1.05, note: 'Glass-smooth. Weight runs away from you.' },
   { name: 'Curly', friction: 0.94, curl: 1.45, note: 'Bends hard late. Aim wide of the house.' },
+  { name: 'Deep Freeze', friction: 1.12, curl: 0.95, note: 'Bitter cold, dead straight, honest weight.' },
   { name: 'Fast', friction: 0.84, curl: 0.90, note: 'Quick sheet — takeout weight arrives early.' },
+  { name: 'Velvet', friction: 0.90, curl: 1.55, note: 'Silk under the stone. It bends like a river.' },
   { name: 'Keen', friction: 0.78, curl: 1.25, note: 'Slick and lively. Feather the weight.' },
+  { name: 'Black Ice', friction: 0.72, curl: 1.15, note: 'The fastest sheet on the ladder. Barely touch it.' },
+  { name: 'Fractured', friction: 0.88, curl: 1.28, note: 'Old cracks under new ice. Slow stones wander.' },
   { name: 'Championship', friction: 0.86, curl: 1.35, note: 'Arena ice, prepared for the final.' },
 ];
 const RIVALS = [
   { name: 'Pippa Lane', short: 'Pippa', surname: 'Lane', title: 'The Metronome',
     style: 'Draw specialist', rating: 62, error: 1.15, venue: 'Milltown Curling Club',
     ice: 0, tactics: { takeout: 0.45, guard: 0.35, freeze: 0.25 },
+    face: { skin: '#f0c8a8', hair: '#8a5a2b', style: 'ponytail', hat: null, kit: '#a97a16' },
     bio: 'Draws to the button all day. Beat her weight, not her nerve.' },
+  { name: 'Felix Marlowe', short: 'Felix', surname: 'Marlowe', title: 'The Gambler',
+    style: 'Trick-shot artist', rating: 67, error: 1.06, venue: 'Marlowe Curling Parlour',
+    ice: 1, tactics: { takeout: 0.70, guard: 0.30, freeze: 0.35 },
+    face: { skin: '#d9a37e', hair: '#2b2118', style: 'slick', hat: '#5b3a8a', kit: '#5b3a8a' },
+    bio: 'Banks stones off guards for fun. On grainy ice, his angles bite.' },
   { name: 'Bruno Kovac', short: 'Bruno', surname: 'Kovac', title: 'The Wrecker',
     style: 'Takeout artist', rating: 71, error: 0.98, venue: 'Ironworks Arena',
-    ice: 1, tactics: { takeout: 0.92, guard: 0.25, freeze: 0.20 },
+    ice: 2, tactics: { takeout: 0.92, guard: 0.25, freeze: 0.20 },
+    face: { skin: '#e8b48c', hair: '#1c1c1c', style: 'beard', hat: null, kit: '#3d4a57' },
     bio: 'If your stone sits shot, Bruno removes it. And the guard. And the house.' },
+  { name: 'Rosa Delgado', short: 'Rosa', surname: 'Delgado', title: 'The Matador',
+    style: 'Counter-puncher', rating: 75, error: 0.91, venue: 'Solana Ice Pavilion',
+    ice: 3, tactics: { takeout: 0.75, guard: 0.45, freeze: 0.45 },
+    face: { skin: '#c98a5e', hair: '#241611', style: 'bun', hat: null, kit: '#9c2f22' },
+    bio: 'Lets you build the house, then takes it apart on polished ice.' },
   { name: 'Sanna Lindqvist', short: 'Sanna', surname: 'Lindqvist', title: 'The Architect',
     style: 'Guard and freeze', rating: 78, error: 0.84, venue: 'Lakeside Arena',
-    ice: 2, tactics: { takeout: 0.60, guard: 0.75, freeze: 0.65 },
+    ice: 4, tactics: { takeout: 0.60, guard: 0.75, freeze: 0.65 },
+    face: { skin: '#f4d4b8', hair: '#d8b56a', style: 'bob', hat: null, kit: '#2e5f7a' },
     bio: 'Builds a wall of guards on curly ice, then freezes behind it.' },
+  { name: 'Henrik Voss', short: 'Henrik', surname: 'Voss', title: 'The Glacier',
+    style: 'Patient blocker', rating: 81, error: 0.78, venue: 'Northgate Arena',
+    ice: 5, tactics: { takeout: 0.55, guard: 0.85, freeze: 0.55 },
+    face: { skin: '#eec39e', hair: '#b8bcc0', style: 'flat', hat: '#27435e', kit: '#27435e' },
+    bio: 'Nothing hurries Henrik. Guards first, questions later, on dead ice.' },
   { name: 'Marcus Reid', short: 'Marcus', surname: 'Reid', title: 'The Hammer Hunter',
     style: 'Aggressive closer', rating: 84, error: 0.72, venue: 'Capital Ice Hall',
-    ice: 3, tactics: { takeout: 0.85, guard: 0.45, freeze: 0.40 },
+    ice: 6, tactics: { takeout: 0.85, guard: 0.45, freeze: 0.40 },
+    face: { skin: '#8a5a3c', hair: '#14100c', style: 'short', hat: null, kit: '#7a4a16' },
     bio: 'Plays for the hammer and the big end. Fast ice, faster decisions.' },
+  { name: 'Priya Nair', short: 'Priya', surname: 'Nair', title: 'The Cartographer',
+    style: 'Angle player', rating: 87, error: 0.66, venue: 'Meridian Ice Hall',
+    ice: 7, tactics: { takeout: 0.65, guard: 0.65, freeze: 0.70 },
+    face: { skin: '#a86a42', hair: '#1a1210', style: 'long', hat: null, kit: '#1f6f5b' },
+    bio: 'Maps velvet ice like coastline. Every bend is surveyed in advance.' },
   { name: 'Yuki Tanaka', short: 'Yuki', surname: 'Tanaka', title: 'The Surgeon',
     style: 'Precision freeze', rating: 90, error: 0.60, venue: 'Harbourfront Arena',
-    ice: 4, tactics: { takeout: 0.70, guard: 0.60, freeze: 0.80 },
+    ice: 8, tactics: { takeout: 0.70, guard: 0.60, freeze: 0.80 },
+    face: { skin: '#f2cfae', hair: '#191919', style: 'bob', hat: '#d84c38', kit: '#8a2f3a' },
     bio: 'Feather weight on keen ice. Her freezes land within a centimetre.' },
+  { name: 'Callum Fraser', short: 'Callum', surname: 'Fraser', title: 'The Highlander',
+    style: 'Heavy hitter', rating: 92, error: 0.55, venue: 'Fraser Granite Arena',
+    ice: 9, tactics: { takeout: 0.95, guard: 0.40, freeze: 0.35 },
+    face: { skin: '#e8b48c', hair: '#a84a24', style: 'curly', hat: null, kit: '#2f5d3a' },
+    bio: 'Throws granite like it owes him money. Black ice, full weight.' },
+  { name: 'Vera Antonova', short: 'Vera', surname: 'Antonova', title: 'The Winter Queen',
+    style: 'Ice reader', rating: 94, error: 0.51, venue: 'Antonov Palace Rink',
+    ice: 10, tactics: { takeout: 0.80, guard: 0.70, freeze: 0.75 },
+    face: { skin: '#f6ddc4', hair: '#e8e4da', style: 'long', hat: '#7fb0d8', kit: '#3a5a8a' },
+    bio: 'Reads fractured ice like print. The cracks bend for her, not you.' },
   { name: 'Ingrid Halvorsen', short: 'Ingrid', surname: 'Halvorsen', title: 'Frostline Champion',
     style: 'Complete skip', rating: 96, error: 0.48, venue: 'Frostline Arena',
-    ice: 5, tactics: { takeout: 0.88, guard: 0.70, freeze: 0.70 },
+    ice: 11, tactics: { takeout: 0.88, guard: 0.70, freeze: 0.70 },
+    face: { skin: '#f0c8a8', hair: '#c9a24a', style: 'ponytail', hat: '#d8b56a', kit: '#6b5320' },
     bio: 'Draws, guards, freezes, wrecks — the full book, on championship ice.' },
 ];
 let screen = 'ladder'; // 'ladder' (rival select) or 'match'
@@ -125,12 +166,243 @@ const rival = () => RIVALS[rivalIndex];
 const ice = () => ICE_CONDITIONS[rival().ice];
 const iceFriction = () => FRICTION * ice().friction;
 const iceCurl = () => ice().curl;
+
+// === Frostline Fracture: the signature rule ===================================
+// A heavy takeout shatters the sheet: impact above FRACTURE_IMPACT leaves a
+// glowing crack network that stays for the rest of the end. Slow stones
+// crossing a crack are deflected sideways by the broken surface — fast
+// stones ride over it. The ice is re-flooded (cracks cleared) every end.
+const FRACTURE_IMPACT = 145; // closing speed that cracks the ice
+const FRACTURE_MAX = 14;
+let fractures = []; // {points:[{x,y}], branches:[[{x,y}]], born, strength}
+let fractureFlash = null; // {x, y, until} ring where the ice just broke
+
+function spawnFracture(x, y, nx, ny, impact) {
+  if (fractures.length >= FRACTURE_MAX) fractures.shift();
+  const strength = clamp((impact - FRACTURE_IMPACT) / 160, 0.25, 1);
+  // Main crack runs across the line of impact, jagged, with side branches.
+  const baseAng = Math.atan2(ny, nx) + Math.PI / 2 + (rand() - 0.5) * 0.7;
+  const len = 95 + strength * 95;
+  const points = [];
+  const segs = 7;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs - 0.5;
+    const jitter = (rand() - 0.5) * 17;
+    points.push({
+      x: clamp(x + Math.cos(baseAng) * len * t - Math.sin(baseAng) * jitter, SHEET.left + 8, SHEET.right - 8),
+      y: clamp(y + Math.sin(baseAng) * len * t + Math.cos(baseAng) * jitter, SHEET.top + 8, SHEET.bottom - 8),
+    });
+  }
+  const branches = [];
+  for (let b = 0; b < 3; b++) {
+    const from = points[1 + Math.floor(rand() * (segs - 1))];
+    const ang = baseAng + (rand() < 0.5 ? 1 : -1) * (0.7 + rand() * 0.6);
+    const bl = 26 + rand() * 42 * (0.5 + strength);
+    const bp = [{ x: from.x, y: from.y }];
+    for (let i = 1; i <= 3; i++) {
+      bp.push({
+        x: clamp(from.x + Math.cos(ang) * bl * i / 3 + (rand() - 0.5) * 9, SHEET.left + 8, SHEET.right - 8),
+        y: clamp(from.y + Math.sin(ang) * bl * i / 3 + (rand() - 0.5) * 9, SHEET.top + 8, SHEET.bottom - 8),
+      });
+    }
+    branches.push(bp);
+  }
+  fractures.push({ points, branches, born: performance.now(), strength });
+  fractureFlash = { x, y, until: performance.now() + 650 };
+  oddsCache = null; // the landing cloud must re-read the broken ice
+  return strength;
+}
+// Lateral push a crack gives a stone at (x, y) travelling at speed v.
+// Only slow stones feel it: above ~140 px/s the stone rides over the break.
+function fractureAccel(x, y, v) {
+  if (!fractures.length || v > 140 || v < 4) return null;
+  let best = null;
+  for (const f of fractures) {
+    for (let i = 0; i < f.points.length - 1; i++) {
+      const a = f.points[i];
+      const b = f.points[i + 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len2 = dx * dx + dy * dy || 1;
+      const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / len2, 0, 1);
+      const cx = a.x + dx * t;
+      const cy = a.y + dy * t;
+      const d = Math.hypot(x - cx, y - cy);
+      if (d < 27 && (!best || d < best.d)) {
+        // Push away from the crack line, harder the slower the stone.
+        const side = Math.sign((x - cx) * -dy + (y - cy) * dx) || 1;
+        const mag = 62 * (1 - d / 27) * (1 - v / 150) * (0.55 + f.strength * 0.7);
+        const inv = 1 / Math.sqrt(len2);
+        best = { d, ax: -dy * inv * side * mag, ay: dx * inv * side * mag };
+      }
+    }
+  }
+  return best;
+}
+function drawFractures() {
+  if (!fractures.length && !fractureFlash) return;
+  ctx.save();
+  roundRect(SHEET.left, SHEET.top, SHEET.right - SHEET.left, SHEET.bottom - SHEET.top, 22);
+  ctx.clip();
+  for (const f of fractures) {
+    const age = clamp((performance.now() - f.born) / 500, 0, 1);
+    const glow = 0.35 + 0.65 * age;
+    const trace = (pts, w, style) => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (const pt of pts) ctx.lineTo(pt.x, pt.y);
+      ctx.strokeStyle = style;
+      ctx.lineWidth = w;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    };
+    ctx.shadowColor = 'rgba(64,170,235,0.95)';
+    ctx.shadowBlur = 12 * glow;
+    trace(f.points, 5.2, `rgba(120,205,250,${0.42 * glow})`);
+    trace(f.points, 2.9, `rgba(18,92,145,${0.88 * glow})`);
+    trace(f.points, 1.5, `rgba(240,252,255,${0.98 * glow})`);
+    ctx.shadowBlur = 7 * glow;
+    for (const b of f.branches) {
+      trace(b, 2.0, `rgba(18,92,145,${0.72 * glow})`);
+      trace(b, 1.0, `rgba(235,250,255,${0.9 * glow})`);
+    }
+    ctx.shadowBlur = 0;
+  }
+  if (fractureFlash && performance.now() < fractureFlash.until) {
+    const t = 1 - (fractureFlash.until - performance.now()) / 650;
+    ctx.beginPath();
+    ctx.arc(fractureFlash.x, fractureFlash.y, 14 + t * 52, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(190,235,255,${0.8 * (1 - t)})`;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.fillStyle = `rgba(190,235,255,${0.95 * (1 - t * 0.6)})`;
+    ctx.textAlign = 'center';
+    ctx.fillText('F R A C T U R E', fractureFlash.x, fractureFlash.y - 30 - t * 10);
+    ctx.textAlign = 'left';
+  }
+  ctx.restore();
+}
+
+// === last-stone problems: 24 one-stone endgame puzzles ========================
+// Each problem presets a house and gives you exactly one stone. Goals:
+// count (you lie one), count2, remove (shot stone out of the house),
+// draw4 (finish inside the four-foot), clear (no rival stone left live).
+// Stars: 1 for solving, +1 for a bonus margin, +1 for a perfect finish.
+const PROBLEM_DEFS = [
+  ['First Blood', 'count', 0, [['ai', -54, 32]]],
+  ['Beat the Freeze', 'count', 4, [['ai', -8, -6], ['ai', -52, 22]]],
+  ['Open House', 'draw4', 0, [['ai', -120, -70]]],
+  ['The Guarded Button', 'count', 2, [['ai', -6, 10], ['ai', -205, 6]]],
+  ['Clean Removal', 'remove', 1, [['ai', -18, -12]]],
+  ['Two for the Win', 'count2', 6, [['ai', 44, 40], ['you', -26, -20]]],
+  ['Thread the Needle', 'draw4', 7, [['ai', -190, -52], ['ai', -190, 58], ['ai', 30, -44]]],
+  ['Wrecking Ball', 'clear', 9, [['ai', -16, 8], ['ai', 30, 34]]],
+  ['Frozen Solid', 'count', 8, [['ai', -4, -4], ['ai', -48, -4]]],
+  ['The Long Guard', 'count', 5, [['ai', -22, 26], ['ai', -230, 10], ['you', 58, -38]]],
+  ['Hammer Time', 'count2', 3, [['ai', 20, -30], ['ai', 66, 22]]],
+  ['Crack the House', 'remove', 10, [['ai', -10, 14], ['ai', -58, -30], ['you', 40, 48]]],
+  ['Feather Touch', 'draw4', 8, [['ai', -70, 60], ['ai', 74, -58]]],
+  ['Double Trouble', 'clear', 2, [['ai', -24, -18], ['ai', 18, 26], ['ai', -96, 44]]],
+  ['The Surgeon\\u2019s Table', 'count', 8, [['ai', -2, 2], ['ai', -46, 2], ['ai', 44, -40]]],
+  ['Black Ice Run', 'draw4', 9, [['ai', -150, 66]]],
+  ['Guard Duty', 'count', 5, [['ai', -34, -28], ['you', -18, 30], ['ai', -210, -16]]],
+  ['Take Two', 'count2', 7, [['ai', 52, -12], ['you', -30, 24]]],
+  ['The Winter Wall', 'count', 10, [['ai', -14, -18], ['ai', -196, -40], ['ai', -196, 44]]],
+  ['Champion\\u2019s Guard', 'remove', 11, [['ai', -8, 6], ['ai', -202, 0]]],
+  ['Perfect Draw', 'draw4', 11, [['ai', -88, -66], ['ai', 88, 62], ['ai', -40, 84]]],
+  ['Three Deep', 'count2', 11, [['ai', 36, 18], ['ai', -58, 52], ['you', -24, -34]]],
+  ['Shatterpoint', 'clear', 10, [['ai', -20, 0], ['ai', 24, -28], ['ai', 10, 44]]],
+  ['The Last Stone', 'count', 11, [['ai', -6, -8], ['ai', -50, -8], ['ai', 48, 36], ['you', 70, -52]]],
+];
+const PROBLEMS = PROBLEM_DEFS.map(([name, goal, rivalIdx, stones], i) => ({
+  name, goal, rival: rivalIdx, stones, no: i + 1,
+}));
+const GOAL_TEXT = {
+  count: 'Finish counting one',
+  count2: 'Finish counting two',
+  remove: 'Remove the shot stone',
+  draw4: 'Draw inside the four-foot',
+  clear: 'Clear every rival stone',
+};
+let mode = 'duel'; // 'duel' or 'problem'
+let problemIndex = 0;
+let problemSel = 0;
+let problemStars = PROBLEMS.map(() => 0);
+let problemResult = null; // {solved, stars, headline, sub, shownAt}
+let problemTarget = null; // the stone a 'remove' goal must shift
+
+// === achievements and career: 20 honours, one ledger ==========================
+const ACHIEVEMENTS = [
+  ['first-win', 'First Blood', 'Beat your first rival'],
+  ['ladder-half', 'Halfway Up', 'Beat 6 of 12 rivals'],
+  ['champion', 'Frostline Champion', 'Beat all 12 rivals'],
+  ['shutout', 'Blank Sheet', 'Win a duel without conceding'],
+  ['big-end', 'Big End', 'Score 3 or more in one end'],
+  ['hammer-hero', 'Hammer Hero', 'Win with the last stone of the match'],
+  ['first-fracture', 'First Fracture', 'Crack the ice with a heavy takeout'],
+  ['shatterer', 'Shatterer', 'Create 10 fractures in your career'],
+  ['crack-reader', 'Crack Reader', 'Score after a fracture deflection'],
+  ['deflected', 'Bent by the Break', 'Have 5 stones deflected by cracks'],
+  ['takeout-artist', 'Takeout Artist', 'Land 15 takeouts'],
+  ['surgeon', 'The Surgeon', 'Finish within 15 cm of the button'],
+  ['button', 'Dead Centre', 'Finish within 5 cm of the button'],
+  ['problem-1', 'Puzzle Solver', 'Solve your first last-stone problem'],
+  ['problem-12', 'Half the Book', 'Solve 12 last-stone problems'],
+  ['problem-24', 'The Full Book', 'Solve all 24 last-stone problems'],
+  ['perfect-5', 'Perfectionist', 'Earn 3 stars on 5 problems'],
+  ['ice-tour', 'Ice Tour', 'Play on 8 different ice conditions'],
+  ['veteran', 'Veteran', 'Throw 100 career stones'],
+  ['century', 'Century of Ends', 'Win 25 ends in your career'],
+];
+let unlockedAch = {}; // id -> true
+let achToast = null; // {name, desc, until, shownAt}
+let career = {
+  matches: 0, wins: 0, endsWon: 0, stonesThrown: 0, takeouts: 0,
+  fractures: 0, deflections: 0, problemsSolved: 0, icesPlayed: [],
+};
+function unlockAch(id) {
+  if (unlockedAch[id]) return;
+  unlockedAch[id] = true;
+  const def = ACHIEVEMENTS.find((a) => a[0] === id);
+  if (def) {
+    achToast = { name: def[1], desc: def[2], shownAt: performance.now(), until: performance.now() + 3400 };
+    playTone(990, 0.16, 0.1);
+    setTimeout(() => playTone(1320, 0.2, 0.09), 130);
+  }
+  saveProgress();
+}
+function checkAchievements() {
+  const beatenCount = beaten.filter(Boolean).length;
+  if (career.wins >= 1) unlockAch('first-win');
+  if (beatenCount >= 6) unlockAch('ladder-half');
+  if (beatenCount >= RIVALS.length) unlockAch('champion');
+  if (career.fractures >= 1) unlockAch('first-fracture');
+  if (career.fractures >= 10) unlockAch('shatterer');
+  if (career.deflections >= 5) unlockAch('deflected');
+  if (career.takeouts >= 15) unlockAch('takeout-artist');
+  const solved = problemStars.filter((s) => s > 0).length;
+  if (solved >= 1) unlockAch('problem-1');
+  if (solved >= 12) unlockAch('problem-12');
+  if (solved >= 24) unlockAch('problem-24');
+  if (problemStars.filter((s) => s >= 3).length >= 5) unlockAch('perfect-5');
+  if (career.icesPlayed.length >= 8) unlockAch('ice-tour');
+  if (career.stonesThrown >= 100) unlockAch('veteran');
+  if (career.endsWon >= 25) unlockAch('century');
+  saveProgress();
+}
+
 function loadProgress() {
   try {
     const saved = JSON.parse(localStorage.getItem('curlClashFrostline') || 'null');
     if (saved && Array.isArray(saved.beaten)) {
       beaten = RIVALS.map((_, i) => !!saved.beaten[i]);
       unlockedCount = clamp(Number(saved.unlockedCount) || 1, 1, RIVALS.length);
+      if (Array.isArray(saved.problemStars)) {
+        problemStars = PROBLEMS.map((_, i) => clamp(Number(saved.problemStars[i]) || 0, 0, 3));
+      }
+      if (saved.unlockedAch) unlockedAch = saved.unlockedAch;
+      if (saved.career) career = { ...career, ...saved.career };
     }
   } catch { /* private mode: the ladder simply starts fresh */ }
   const next = beaten.findIndex((b) => !b);
@@ -139,7 +411,7 @@ function loadProgress() {
 function saveProgress() {
   try {
     localStorage.setItem('curlClashFrostline',
-      JSON.stringify({ beaten, unlockedCount }));
+      JSON.stringify({ beaten, unlockedCount, problemStars, unlockedAch, career }));
   } catch { /* storage unavailable: progress lives for this session */ }
 }
 function applyRival(index) {
@@ -150,20 +422,28 @@ function applyRival(index) {
 }
 function startMatch(index) {
   transitionAt = performance.now();
+  mode = 'duel';
+  problemResult = null;
   applyRival(index);
+  career.matches += 1;
+  if (!career.icesPlayed.includes(ice().name)) career.icesPlayed.push(ice().name);
+  checkAchievements();
+  saveProgress();
   screen = 'match';
   matchResult = null;
   clearTimeout(endTimer);
   resetMatch();
 }
 function toLadder() {
+  mode = 'duel';
+  problemResult = null;
   transitionAt = performance.now();
   clearTimeout(endTimer);
   screen = 'ladder';
   const next = beaten.findIndex((b) => !b);
   ladderSel = next >= 0 ? Math.min(next, unlockedCount - 1) : RIVALS.length - 1;
   sheetImage = null;
-  announceStatus('Frostline Championship ladder. Choose your rival.');
+  announceStatus('Frostline Fracture ladder. Choose your rival.');
 }
 
 // Seeded RNG so screenshot scenes (?shot=...&seed=n) render the same frame
@@ -244,6 +524,8 @@ function clack(strength) {
 
 // === rules & match flow =======================================================
 function resetMatch() {
+  fractures = [];
+  fractureFlash = null;
   score = { you: 0, ai: 0 };
   endScores = [];
   endNo = 1;
@@ -255,6 +537,8 @@ function resetMatch() {
   startEnd();
 }
 function startEnd() {
+  fractures = []; // fresh flood: the sheet is whole again
+  fractureFlash = null;
   stones = [];
   thrown = { you: 0, ai: 0 };
   moving = null;
@@ -292,6 +576,11 @@ function throwStone(team, angle, speed, stoneCurl, type = 'Draw') {
   };
   stones.push(stone);
   thrown[team] += 1;
+  if (team === 'you') {
+    career.stonesThrown += 1;
+    if (type === 'Takeout') career.takeouts += 1;
+    checkAchievements();
+  }
   moving = stone;
   busy = true;
   lastShot = { team, type, stone, path: [{ x: HACK.x, y: HACK.y }] };
@@ -328,6 +617,11 @@ function analyseShot() {
     until: performance.now() + 2400,
   };
   if (rank === 1) spray(s.x, s.y - 10, 22, 70, s.team === 'you' ? '255,138,118' : '216,181,106');
+  if (s.team === 'you' && !s.out) {
+    if (analysis.distCm <= 15) unlockAch('surgeon');
+    if (analysis.distCm <= 5) unlockAch('button');
+    if (s.deflected && rank === 1) unlockAch('crack-reader');
+  }
 }
 function speedFor(distance, extra = 0) {
   return Math.sqrt(2 * iceFriction() * Math.max(distance, 10)) + extra;
@@ -336,6 +630,7 @@ function afterThrow() {
   moving = null;
   busy = false;
   analyseShot();
+  if (mode === 'problem') return finishProblem();
   if (thrown.you >= STONES_PER_END && thrown.ai >= STONES_PER_END) return scoreEnd();
   turn = turn === 'you' ? 'ai' : 'you';
   if (turn === 'ai') {
@@ -361,6 +656,11 @@ function scoreEnd() {
   };
   if (winner) {
     score[winner] += points;
+    if (winner === 'you') {
+      career.endsWon += 1;
+      if (points >= 3) unlockAch('big-end');
+      checkAchievements();
+    }
     hammer = winner === 'you' ? 'ai' : 'you'; // loser of the end gets the hammer
     playTone(winner === 'you' ? 880 : 220, 0.28, 0.14);
     const bestStone = live.reduce((a, b) => (dist(a, HOUSE) < dist(b, HOUSE) ? a : b));
@@ -375,6 +675,11 @@ function scoreEnd() {
     busy = true;
     const won = score.you > score.ai;
     if (won) {
+      career.wins += 1;
+      if (score.ai === 0) unlockAch('shutout');
+      if (hammer === 'you') unlockAch('hammer-hero');
+      checkAchievements();
+      saveProgress();
       beaten[rivalIndex] = true;
       unlockedCount = Math.max(unlockedCount, Math.min(RIVALS.length, rivalIndex + 2));
       saveProgress();
@@ -386,7 +691,7 @@ function scoreEnd() {
       headline: champion ? 'FROSTLINE CHAMPION!'
         : won ? `You beat ${rival().short}!`
         : score.ai > score.you ? `${rival().short} takes it` : 'Dead heat',
-      sub: champion ? `You conquered all six rivals. The Frostline trophy is yours.`
+      sub: champion ? `You conquered all twelve rivals. The Frostline trophy is yours.`
         : nextRival ? `Unlocked: ${nextRival.name} — ${nextRival.title}, at ${nextRival.venue}.`
         : won ? 'Ladder complete. Defend the crown any time.'
         : score.ai > score.you ? `${rival().name} keeps the ${rival().venue} sheet. Run it back.`
@@ -471,7 +776,7 @@ function drawScoringLines() {
 
 // === AI skip ==================================================================
 function aiThrow() {
-  if (screen !== 'match' || gameOver || turn !== 'ai' || moving || thrown.ai >= STONES_PER_END) return;
+  if (screen !== 'match' || mode !== 'duel' || gameOver || turn !== 'ai' || moving || thrown.ai >= STONES_PER_END) return;
   const mine = stones.filter((s) => s.team === 'ai' && !s.out);
   const theirs = stones.filter((s) => s.team === 'you' && !s.out);
   const bestMine = mine.length ? Math.min(...mine.map((s) => dist(s, HOUSE))) : Infinity;
@@ -516,6 +821,14 @@ function aiThrow() {
   } else if (bestTheirs < bestMine) {
     strategy = 'Outscoring your closest stone';
   }
+  // The rival reads the broken ice: draws and freezes are re-aimed off the
+  // crack lines, and a heavy takeout is called as a shattering shot.
+  if (fractures.length && (type === 'Draw' || type === 'Freeze')) {
+    const push = fractureAccel(tx, ty, 60);
+    if (push) { tx -= push.ax * 0.55; ty -= push.ay * 0.55; }
+    strategy += ' — reading the fracture lines';
+  }
+  if (type === 'Takeout' && extra > 78) strategy = 'Shattering takeout — cracking the ice';
   announceStatus(call);
   aiCallout = { text: strategy, until: performance.now() + 2600 };
   const angle = Math.atan2(ty - HACK.y, tx - HACK.x) + gauss() * 0.007 * err;
@@ -539,6 +852,17 @@ function physics(dt) {
     const py = s.vx / speed;
     s.vx += px * bend * dt;
     s.vy += py * bend * dt;
+    // Frostline Fracture: slow stones crossing a crack get bent sideways.
+    const crackPush = fractureAccel(s.x, s.y, speed);
+    if (crackPush) {
+      s.vx += crackPush.ax * dt;
+      s.vy += crackPush.ay * dt;
+      if (!s.deflected) {
+        s.deflected = true;
+        if (s.team === 'you') { career.deflections += 1; checkAchievements(); }
+        spray(s.x, s.y, 8, 60, '160,220,255');
+      }
+    }
     const next = Math.max(0, speed - friction * dt);
     if (next === 0) { s.vx = 0; s.vy = 0; } else { s.vx *= next / speed; s.vy *= next / speed; }
     s.x += s.vx * dt;
@@ -585,6 +909,14 @@ function physics(dt) {
         b.vx += impulse * nx; b.vy += impulse * ny;
         if (Math.abs(vn) > 22) {
           clack(clamp(Math.abs(vn) / 260, 0, 1));
+          // Heavy impact shatters the sheet for the rest of the end.
+          if (Math.abs(vn) > FRACTURE_IMPACT) {
+            spawnFracture((a.x + b.x) / 2, (a.y + b.y) / 2, nx, ny, Math.abs(vn));
+            career.fractures += 1;
+            checkAchievements();
+            spray((a.x + b.x) / 2, (a.y + b.y) / 2, 26, 150, '160,220,255');
+            showBanner('The ice fractures! Slow stones will bend on the cracks.', 2.0);
+          }
           // Contact flash, ice spray and a shake scaled to the hit.
           const strength = clamp(Math.abs(vn) / 260, 0, 1);
           spray((a.x + b.x) / 2, (a.y + b.y) / 2, 6 + Math.round(strength * 16), 60 + strength * 130);
@@ -781,7 +1113,7 @@ function renderSheet() {
   g.fillText('FROSTLINE', 0, -2);
   g.font = '600 12px system-ui, sans-serif';
   g.fillStyle = 'rgba(24,54,82,0.24)';
-  g.fillText('C H A M P I O N S H I P', 0, 26);
+  g.fillText('F R A C T U R E', 0, 26);
   g.restore();
   g.textAlign = 'left';
   g.save();
@@ -923,7 +1255,7 @@ function renderSheet() {
   // Stones bounce off the board face, exactly where the physics stops them.
   const boardRival = RIVALS[screen === 'ladder' ? ladderSel : rivalIndex];
   const boardIce = ICE_CONDITIONS[boardRival.ice];
-  const boardTexts = [boardRival.venue.toUpperCase(), 'FROSTLINE CHAMPIONSHIP',
+  const boardTexts = [boardRival.venue.toUpperCase(), 'FROSTLINE FRACTURE',
     'CURL CLASH', `${boardIce.name.toUpperCase()} ICE`, '60-SECOND DUELS',
     boardRival.name.toUpperCase()];
   const boardStrip = (y) => {
@@ -1157,6 +1489,8 @@ function predictPoints(curlValue, speed) {
     const bend = curlValue * 30 * iceCurl() * (1 - Math.min(speedNow / 320, 1));
     vx += (-vy / speedNow) * bend * dt;
     vy += (vx / speedNow) * bend * dt;
+    const crackPush = fractureAccel(x, y, speedNow);
+    if (crackPush) { vx += crackPush.ax * dt; vy += crackPush.ay * dt; }
     const next = Math.max(0, speedNow - iceFriction() * dt);
     vx *= next / speedNow;
     vy *= next / speedNow;
@@ -1194,6 +1528,8 @@ function simulateThrow(angle, speed, curlValue) {
       const bend = s.curl * 30 * iceCurl() * (1 - Math.min(v / 320, 1));
       s.vx += (-s.vy / v) * bend * dt;
       s.vy += (s.vx / v) * bend * dt;
+      const crackPush = fractureAccel(s.x, s.y, v);
+      if (crackPush) { s.vx += crackPush.ax * dt; s.vy += crackPush.ay * dt; }
       const next = Math.max(0, v - iceFriction() * dt);
       if (next === 0) { s.vx = 0; s.vy = 0; } else { s.vx *= next / v; s.vy *= next / v; }
       s.x += s.vx * dt;
@@ -1244,7 +1580,7 @@ function shotOdds(speed) {
   const key = [
     Math.round(aim.x / 4), Math.round(aim.y / 4),
     Math.round(curl * 50), Math.round(speed / 2),
-    stones.map((s) => `${Math.round(s.x)},${Math.round(s.y)}`).join(';'),
+    stones.map((s) => `${Math.round(s.x)},${Math.round(s.y)}`).join(';'), fractures.length,
   ].join('|');
   const now = performance.now();
   if (oddsCache && (oddsCache.key === key || now - oddsCache.at < 140)) return oddsCache;
@@ -1307,9 +1643,9 @@ function drawShotOdds(speed) {
   // Odds readout tucked into the sheet's lower-left corner; the landing
   // cloud on the ice carries the strategy, the panel just totals it.
   const x = 62;
-  const y = 540;
-  const w = 306;
-  const h = 52;
+  const y = 548;
+  const w = 272;
+  const h = 44;
   roundRect(x, y, w, h, 10);
   ctx.fillStyle = 'rgba(7,19,32,0.84)';
   ctx.fill();
@@ -1318,19 +1654,19 @@ function drawShotOdds(speed) {
   ctx.stroke();
   ctx.font = '700 9.5px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(216,181,106,0.9)';
-  ctx.fillText('S H O T   O D D S  ·  9 6   S I M S', x + 14, y + 18);
-  ctx.font = `600 18px ${SERIF}`;
+  ctx.fillText('S H O T   O D D S  ·  9 6   S I M S', x + 12, y + 15);
+  ctx.font = `600 16px ${SERIF}`;
   ctx.fillStyle = PAPER;
-  ctx.fillText(`${odds.inHouse}% IN HOUSE`, x + 14, y + 41);
+  ctx.fillText(`${odds.inHouse}% IN HOUSE`, x + 12, y + 35);
   const w1 = ctx.measureText(`${odds.inHouse}% IN HOUSE`).width;
   ctx.fillStyle = 'rgba(234,244,255,0.45)';
-  ctx.fillText('·', x + 21 + w1, y + 41);
+  ctx.fillText('·', x + 19 + w1, y + 35);
   ctx.fillStyle = '#d8b56a';
-  ctx.fillText(`${odds.scoring}% SCORING`, x + 37 + w1, y + 41);
+  ctx.fillText(`${odds.scoring}% SCORING`, x + 35 + w1, y + 35);
   ctx.font = '600 12px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(226,235,243,0.66)';
   const median = `median ${odds.medianCm} cm`;
-  ctx.fillText(median, x + w - 14 - ctx.measureText(median).width, y + 18);
+  ctx.fillText(median, x + w - 12 - ctx.measureText(median).width, y + 15);
   ctx.restore();
 }
 function predictPath() {
@@ -1484,9 +1820,11 @@ function drawTitleBlock() {
   ctx.fillText('Clash', 46 + ctx.measureText('Curl ').width, 58);
   ctx.font = '600 11px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(216,181,106,0.78)';
-  ctx.fillText('F R O S T L I N E    C H A M P I O N S H I P', 48, 82);
+  ctx.fillText('F R O S T L I N E   F R A C T U R E', 48, 82);
   // End/hammer pill under the title, clear of the ice.
-  const pill = `END ${Math.min(endNo, ENDS)}/${ENDS}  ·  ${TEAMS[hammer].name.toUpperCase()} ${hammer === 'you' ? 'HAVE' : 'HAS'} THE HAMMER`;
+  const pill = mode === 'problem'
+    ? `PROBLEM ${PROBLEMS[problemIndex].no}/24 · ${GOAL_TEXT[PROBLEMS[problemIndex].goal].toUpperCase()}`
+    : `END ${Math.min(endNo, ENDS)}/${ENDS}  ·  ${TEAMS[hammer].name.toUpperCase()} ${hammer === 'you' ? 'HAVE' : 'HAS'} THE HAMMER`;
   ctx.font = '600 12.5px system-ui, sans-serif';
   const pillW = ctx.measureText(pill).width + 44;
   roundRect(46, 100, pillW, 30, 15);
@@ -1519,13 +1857,14 @@ function drawScoreboard() {
   ctx.fillStyle = UI_TEAM.you;
   ctx.fillText('YOU', 680, 42);
   if (hammer === 'you') hammerIcon(680 + ctx.measureText('YOU').width + 13, 38, UI_TEAM.you);
+  drawAvatar(788, 37, 16, rival());
   ctx.fillStyle = UI_TEAM.ai;
   const rivalLabel = rival().surname.toUpperCase();
-  ctx.fillText(rivalLabel, 772, 42);
-  if (hammer === 'ai') hammerIcon(772 + ctx.measureText(rivalLabel).width + 13, 38, UI_TEAM.ai);
+  ctx.fillText(rivalLabel, 812, 42);
+  if (hammer === 'ai') hammerIcon(812 + ctx.measureText(rivalLabel).width + 13, 38, UI_TEAM.ai);
   if (!gameOver) {
     ctx.fillStyle = UI_TEAM[turn];
-    const tx = turn === 'you' ? 680 : 772;
+    const tx = turn === 'you' ? 680 : 812;
     ctx.beginPath();
     ctx.moveTo(tx, 49); ctx.lineTo(tx + 30, 49); ctx.lineTo(tx + 15, 56);
     ctx.closePath();
@@ -1539,7 +1878,7 @@ function drawScoreboard() {
   ctx.fillText('–', 736, 88);
   ctx.fillStyle = UI_TEAM.ai;
   ctx.font = `600 42px ${SERIF}`;
-  ctx.fillText(String(score.ai), 772, 92);
+  ctx.fillText(String(score.ai), 812, 92);
   // Scorecard grid with breathing room: current end column highlighted,
   // future ends shown as faint dashes, totals set apart.
   const gx = 968;
@@ -1735,25 +2074,45 @@ function drawControlStrip() {
   ctx.fill();
 }
 function drawPowerMeter() {
-  // Power meter while charging, above the strip.
-  if (charging) {
-    roundRect(440, 574, 400, 16, 8);
+  // Weight meter on your turn, with guard / draw / takeout reference ticks
+  // computed from this sheet's ice so the numbers teach the weight.
+  if (turn === 'you' && !busy && !gameOver) {
+    const shown = charging ? power : 52;
+    roundRect(440, 556, 400, 16, 8);
     ctx.fillStyle = 'rgba(6,24,43,0.7)';
     ctx.fill();
     const grad = ctx.createLinearGradient(440, 0, 840, 0);
     grad.addColorStop(0, '#7fb069');
     grad.addColorStop(0.6, '#d8b56a');
     grad.addColorStop(1, '#d84c38');
-    roundRect(440, 574, 400 * power / 100, 16, 8);
+    roundRect(440, 556, 400 * shown / 100, 16, 8);
     ctx.fillStyle = grad;
     ctx.fill();
+    const tickFor = (distance, extra = 0) => clamp((speedFor(distance, extra) - 130) / 330 * 100, 2, 98);
+    roundRect(520, 578, 240, 15, 7);
+    ctx.fillStyle = 'rgba(6,24,43,0.55)';
+    ctx.fill();
+    ctx.font = '700 9.5px system-ui, sans-serif';
+    for (const [label, dist, extra] of [['GUARD', 660, 0], ['DRAW', 862, 0], ['TAKEOUT', 862, 78]]) {
+      const tx = 440 + 400 * tickFor(dist, extra) / 100;
+      ctx.beginPath();
+      ctx.moveTo(tx, 552);
+      ctx.lineTo(tx, 576);
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(238,243,247,0.95)';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, tx, 590);
+      ctx.textAlign = 'left';
+    }
     ctx.font = '800 16px system-ui, sans-serif';
-    const pct = `${Math.round(power)}%`;
-    roundRect(848, 572, ctx.measureText(pct).width + 16, 20, 10);
+    const pct = `${Math.round(shown)}%`;
+    roundRect(848, 554, ctx.measureText(pct).width + 16, 20, 10);
     ctx.fillStyle = 'rgba(6,24,43,0.85)';
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(pct, 856, 587);
+    ctx.fillText(pct, 856, 569);
   }
 }
 function drawSweepTag() {
@@ -1851,8 +2210,79 @@ function drawIceChip() {
   ctx.fillStyle = 'rgba(205,226,242,0.92)';
   ctx.fillText(label, x + 28, 41);
 }
+// House Cam: broadcast inset magnifying the button while you aim or read
+// the analysis — rings, stones, counting outlines and measurement lines.
+function drawHouseCam() {
+  const show = (turn === 'you' && !busy && !gameOver)
+    || (analysis && performance.now() < analysis.until);
+  if (!show || !stones.some((st) => !st.out)) return;
+  const x = 1042;
+  const y = 448;
+  const w = 192;
+  const h = 162;
+  const scale = 0.52;
+  ctx.save();
+  roundRect(x, y, w, h, 10);
+  ctx.fillStyle = 'rgba(7,19,32,0.88)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(216,181,106,0.5)';
+  ctx.stroke();
+  ctx.font = '800 10px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(216,181,106,0.92)';
+  ctx.fillText('H O U S E   C A M', x + 12, y + 18);
+  ctx.beginPath();
+  roundRect(x + 4, y + 24, w - 8, h - 28, 8);
+  ctx.clip();
+  ctx.fillStyle = '#dcebf5';
+  ctx.fillRect(x, y + 24, w, h - 24);
+  const cx = x + w / 2;
+  const cy = y + 24 + (h - 24) / 2;
+  const ringColors = ['#7fa8c9', '#eef3f7', '#c96a5e', '#eef3f7'];
+  RINGS.forEach((r, i) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * scale, 0, Math.PI * 2);
+    ctx.fillStyle = ringColors[i];
+    ctx.fill();
+  });
+  const lying = scoringStones();
+  for (const st of stones) {
+    if (st.out) continue;
+    const sx = cx + (st.x - HOUSE.x) * scale;
+    const sy = cy + (st.y - HOUSE.y) * scale;
+    if (sx < x - 14 || sx > x + w + 14 || sy < y + 10 || sy > y + h + 14) continue;
+    if (lying.stones.includes(st)) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(sx, sy);
+      ctx.strokeStyle = 'rgba(216,181,106,0.9)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(sx, sy, STONE_R * scale, 0, Math.PI * 2);
+    ctx.fillStyle = TEAMS[st.team].color;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    if (lying.stones.includes(st)) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, STONE_R * scale + 3.5, 0, Math.PI * 2);
+      ctx.strokeStyle = GOLD;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+  ctx.beginPath();
+  ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+  ctx.fillStyle = GOLD;
+  ctx.fill();
+  ctx.restore();
+}
 function drawHud() {
-  if (screen === 'ladder') { drawLadderScreen(); return; }
+  if (screen === 'ladder') { drawLadderScreen(); drawAchToast(); return; }
+  if (screen === 'problems') { drawProblemsScreen(); drawAchToast(); return; }
+  if (screen === 'achievements') { drawAchievementsScreen(); drawAchToast(); return; }
   drawTitleBlock();
   drawIceChip();
   drawScoreboard();
@@ -1862,7 +2292,9 @@ function drawHud() {
   drawPowerMeter();
   drawSweepTag();
   drawBannerStrip();
-  if (gameOver) drawMatchResult();
+  if (gameOver && mode === 'problem') drawProblemResult();
+  else if (gameOver) drawMatchResult();
+  drawAchToast();
 }
 // === athletes =================================================================
 // Flat-silhouette players in team kit: the thrower crouched at the hack, a
@@ -1981,9 +2413,376 @@ function drawSweeper() {
   drawAthlete(x, y, moving.team, 'sweep', 1, performance.now());
 }
 
+
+// === rival portraits: procedurally painted faces ==============================
+// Twelve distinct skips from twelve recipes: skin, hair style and colour,
+// optional hat, team kit. Painted in a clipped circle like a broadcast
+// headshot — no image assets anywhere in the game.
+function drawAvatar(x, y, r, rv, locked = false) {
+  const f = rv.face;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.clip();
+  const bg = ctx.createLinearGradient(x, y - r, x, y + r);
+  bg.addColorStop(0, '#27435e');
+  bg.addColorStop(1, '#0d2036');
+  ctx.fillStyle = bg;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  // Kit shoulders.
+  ctx.beginPath();
+  ctx.ellipse(x, y + r * 1.05, r * 0.92, r * 0.72, 0, 0, Math.PI * 2);
+  ctx.fillStyle = f.kit;
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.fillRect(x - r * 0.92, y + r * 0.62, r * 1.84, r * 0.10);
+  // Neck and face.
+  ctx.fillStyle = f.skin;
+  ctx.fillRect(x - r * 0.16, y + r * 0.28, r * 0.32, r * 0.34);
+  ctx.beginPath();
+  ctx.ellipse(x, y - r * 0.08, r * 0.52, r * 0.60, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Hair by style.
+  ctx.fillStyle = f.hair;
+  const hairArc = (a0, a1, rr = 0.56) => {
+    ctx.beginPath();
+    ctx.ellipse(x, y - r * 0.34, r * rr, r * (rr - 0.04), 0, a0, a1);
+    ctx.fill();
+  };
+  if (f.style === 'ponytail') {
+    hairArc(Math.PI * 0.95, Math.PI * 2.05);
+    ctx.beginPath(); ctx.ellipse(x + r * 0.58, y + r * 0.18, r * 0.16, r * 0.44, 0.25, 0, Math.PI * 2); ctx.fill();
+  } else if (f.style === 'bun') {
+    hairArc(Math.PI * 0.95, Math.PI * 2.05);
+    ctx.beginPath(); ctx.arc(x, y - r * 0.72, r * 0.22, 0, Math.PI * 2); ctx.fill();
+  } else if (f.style === 'long') {
+    ctx.fillRect(x - r * 0.62, y - r * 0.55, r * 0.24, r * 1.15);
+    ctx.fillRect(x + r * 0.38, y - r * 0.55, r * 0.24, r * 1.15);
+    hairArc(Math.PI * 0.92, Math.PI * 2.08);
+  } else if (f.style === 'bob') {
+    ctx.fillRect(x - r * 0.60, y - r * 0.52, r * 0.22, r * 0.78);
+    ctx.fillRect(x + r * 0.38, y - r * 0.52, r * 0.22, r * 0.78);
+    hairArc(Math.PI * 0.92, Math.PI * 2.08);
+  } else if (f.style === 'curly') {
+    for (let i = 0; i < 9; i++) {
+      const a = Math.PI * (1.02 + i * 0.12);
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(a) * r * 0.50, y - r * 0.14 + Math.sin(a) * r * 0.56, r * 0.20, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (f.style === 'beard') {
+    hairArc(Math.PI * 1.02, Math.PI * 1.98, 0.54);
+    ctx.beginPath();
+    ctx.ellipse(x, y + r * 0.30, r * 0.46, r * 0.34, 0, 0, Math.PI);
+    ctx.fill();
+  } else if (f.style === 'flat') {
+    ctx.fillRect(x - r * 0.54, y - r * 0.72, r * 1.08, r * 0.30);
+  } else { // short / slick
+    hairArc(Math.PI * 1.0, Math.PI * 2.0, 0.55);
+  }
+  // Optional hat over the hair.
+  if (f.hat) {
+    ctx.fillStyle = f.hat;
+    ctx.beginPath();
+    ctx.ellipse(x, y - r * 0.52, r * 0.58, r * 0.34, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+    roundRect(x - r * 0.66, y - r * 0.56, r * 1.32, r * 0.13, r * 0.06);
+    ctx.fill();
+  }
+  // Eyes, brows, nose, mouth — quiet broadcast portrait, not a cartoon.
+  ctx.fillStyle = 'rgba(30,24,20,0.92)';
+  for (const ex of [-0.20, 0.20]) {
+    ctx.beginPath();
+    ctx.ellipse(x + r * ex, y - r * 0.10, r * 0.055, r * 0.075, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(x + r * ex - r * 0.10, y - r * 0.27, r * 0.20, r * 0.045);
+  }
+  ctx.strokeStyle = 'rgba(120,80,55,0.65)';
+  ctx.lineWidth = Math.max(1, r * 0.035);
+  ctx.beginPath();
+  ctx.moveTo(x, y - r * 0.02);
+  ctx.lineTo(x - r * 0.05, y + r * 0.14);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(140,70,60,0.9)';
+  ctx.lineWidth = Math.max(1.2, r * 0.05);
+  ctx.beginPath();
+  ctx.arc(x, y + r * 0.20, r * 0.20, Math.PI * 0.18, Math.PI * 0.82);
+  ctx.stroke();
+  if (locked) {
+    ctx.fillStyle = 'rgba(7,19,32,0.55)';
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  ctx.restore();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(216,181,106,0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+}
+
+// === problem mode flow ========================================================
+function startProblem(index) {
+  transitionAt = performance.now();
+  mode = 'problem';
+  problemIndex = index;
+  problemResult = null;
+  const prob = PROBLEMS[index];
+  applyRival(prob.rival);
+  if (!career.icesPlayed.includes(ice().name)) career.icesPlayed.push(ice().name);
+  screen = 'match';
+  clearTimeout(endTimer);
+  fractures = [];
+  fractureFlash = null;
+  score = { you: 0, ai: 0 };
+  endScores = [];
+  endNo = 1;
+  hammer = 'you';
+  gameOver = false;
+  analysis = null;
+  aiCallout = null;
+  particles = [];
+  stones = [];
+  thrown = { you: 0, ai: STONES_PER_END };
+  moving = null;
+  busy = false;
+  turn = 'you';
+  problemTarget = null;
+  for (const [team, dx, dy] of prob.stones) {
+    const st = { x: HOUSE.x + dx, y: HOUSE.y + dy, vx: 0, vy: 0, curl: 0, team, spin: dx * 0.01, out: false };
+    stones.push(st);
+    if (team === 'ai' && (!problemTarget || dist(st, HOUSE) < dist(problemTarget, HOUSE))) problemTarget = st;
+  }
+  announceStatus(`Problem ${prob.no}: ${prob.name}. ${GOAL_TEXT[prob.goal]} — one stone.`);
+}
+function finishProblem() {
+  const prob = PROBLEMS[problemIndex];
+  const lying = scoringStones();
+  const myStone = lastShot ? lastShot.stone : null;
+  const myDist = myStone && !myStone.out ? dist(myStone, HOUSE) : Infinity;
+  let solved = false;
+  if (prob.goal === 'count') solved = lying.team === 'you' && lying.stones.length >= 1;
+  if (prob.goal === 'count2') solved = lying.team === 'you' && lying.stones.length >= 2;
+  if (prob.goal === 'remove') solved = !!problemTarget && (problemTarget.out || dist(problemTarget, HOUSE) > RINGS[0] + STONE_R);
+  if (prob.goal === 'draw4') solved = myDist <= RINGS[2] + STONE_R;
+  if (prob.goal === 'clear') solved = !stones.some((s) => s.team === 'ai' && !s.out && dist(s, HOUSE) <= RINGS[0] + STONE_R);
+  let stars = 0;
+  if (solved) {
+    stars = 1;
+    if (myDist <= RINGS[2] || lying.stones.length >= 2) stars += 1;
+    if (myDist <= 34 || lying.stones.length >= 3) stars += 1;
+    stars = Math.min(3, stars);
+    if (stars > problemStars[problemIndex]) problemStars[problemIndex] = stars;
+    career.problemsSolved = problemStars.filter((v) => v > 0).length;
+    checkAchievements();
+    saveProgress();
+    playTone(880, 0.24, 0.13);
+  } else {
+    playTone(220, 0.24, 0.11);
+  }
+  problemResult = {
+    solved, stars, shownAt: performance.now(),
+    headline: solved ? `${prob.name} — solved!` : `${prob.name} — not yet`,
+    sub: solved
+      ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}  ${GOAL_TEXT[prob.goal]}: done.`
+      : `${GOAL_TEXT[prob.goal]}. Read the ice and run it back.`,
+  };
+  gameOver = true;
+  busy = true;
+  announceStatus(`${problemResult.headline} ${problemResult.sub}`);
+}
+function drawProblemResult() {
+  if (!problemResult) return;
+  const prob = PROBLEMS[problemIndex];
+  ctx.save();
+  ctx.globalAlpha = easeOut((performance.now() - problemResult.shownAt) / 300);
+  roundRect(138, 262, 556, 196, 14);
+  ctx.fillStyle = 'rgba(7,19,32,0.94)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(216,181,106,0.75)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(216,181,106,0.85)';
+  ctx.font = '600 12px system-ui, sans-serif';
+  ctx.fillText(`LAST-STONE PROBLEM ${prob.no} / 24  ·  ${ice().name.toUpperCase()} ICE`, 416, 296);
+  ctx.fillStyle = GOLD;
+  ctx.font = `600 36px ${SERIF}`;
+  ctx.fillText(problemResult.headline, 416, 342);
+  ctx.fillStyle = PAPER;
+  ctx.font = '500 17px system-ui, sans-serif';
+  ctx.fillText(problemResult.sub, 416, 378);
+  ctx.font = '700 15px system-ui, sans-serif';
+  ctx.fillStyle = '#d8b56a';
+  ctx.fillText(problemIndex < PROBLEMS.length - 1
+    ? 'Enter — next problem   ·   R retry   ·   P problem book   ·   L ladder'
+    : 'R retry   ·   P problem book   ·   L ladder', 416, 422);
+  ctx.textAlign = 'left';
+  ctx.restore();
+}
+
+// === problems book and achievements screens ===================================
+function problemCardRect(i) {
+  return { x: 64 + (i % 6) * 196, y: 150 + Math.floor(i / 6) * 118, w: 184, h: 106 };
+}
+function drawProblemsScreen() {
+  ctx.fillStyle = 'rgba(4,12,22,0.88)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = PAPER;
+  ctx.font = `600 40px ${SERIF}`;
+  ctx.fillText('Last-Stone ', 64, 72);
+  ctx.fillStyle = GOLD;
+  ctx.font = `italic 600 40px ${SERIF}`;
+  ctx.fillText('Problems', 64 + ctx.measureText('Last-Stone ').width, 72);
+  const solved = problemStars.filter((v) => v > 0).length;
+  const stars = problemStars.reduce((a, b) => a + b, 0);
+  ctx.textAlign = 'right';
+  ctx.font = `600 18px ${SERIF}`;
+  ctx.fillStyle = PAPER;
+  ctx.fillText(`${solved} / 24 solved · ${stars} / 72 stars`, 1216, 64);
+  ctx.font = '500 14.5px system-ui, sans-serif';
+  ctx.fillStyle = MUTED;
+  ctx.fillText('One stone. One house. No second chances.', 1216, 90);
+  ctx.textAlign = 'left';
+  PROBLEMS.forEach((prob, i) => {
+    const card = problemCardRect(i);
+    const selected = i === problemSel;
+    roundRect(card.x, card.y, card.w, card.h, 10);
+    const grad = ctx.createLinearGradient(card.x, card.y, card.x, card.y + card.h);
+    grad.addColorStop(0, 'rgba(18,40,62,0.95)');
+    grad.addColorStop(1, 'rgba(7,19,32,0.96)');
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.strokeStyle = selected ? 'rgba(216,181,106,0.9)' : HAIRLINE;
+    ctx.lineWidth = selected ? 1.6 : 1;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(226,235,243,0.45)';
+    ctx.font = `italic 600 19px ${SERIF}`;
+    ctx.fillText(String(prob.no), card.x + 14, card.y + 28);
+    ctx.textAlign = 'right';
+    ctx.font = '600 14px system-ui, sans-serif';
+    ctx.fillStyle = GOLD;
+    ctx.fillText('★'.repeat(problemStars[i]) + '☆'.repeat(3 - problemStars[i]), card.x + card.w - 12, card.y + 27);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = PAPER;
+    ctx.font = `600 16.5px ${SERIF}`;
+    if (ctx.measureText(prob.name).width > card.w - 24) ctx.font = `600 14px ${SERIF}`;
+    ctx.fillText(prob.name, card.x + 14, card.y + 54);
+    ctx.font = '500 12px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(160,196,226,0.88)';
+    ctx.fillText(GOAL_TEXT[prob.goal], card.x + 14, card.y + 74);
+    ctx.fillStyle = 'rgba(226,235,243,0.55)';
+    ctx.fillText(`${ICE_CONDITIONS[RIVALS[prob.rival].ice].name} ice · vs ${RIVALS[prob.rival].short}`, card.x + 14, card.y + 92);
+  });
+  ctx.textAlign = 'center';
+  ctx.font = '500 14px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(226,235,243,0.72)';
+  ctx.fillText('Arrow keys select · Enter or click plays the problem · Esc / L back to the ladder', W / 2, 664);
+  ctx.textAlign = 'left';
+}
+function drawAchievementsScreen() {
+  ctx.fillStyle = 'rgba(4,12,22,0.88)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = PAPER;
+  ctx.font = `600 40px ${SERIF}`;
+  ctx.fillText('Achievements ', 64, 72);
+  ctx.fillStyle = GOLD;
+  ctx.font = `italic 600 40px ${SERIF}`;
+  ctx.fillText('& Career', 64 + ctx.measureText('Achievements ').width, 72);
+  const got = ACHIEVEMENTS.filter((a) => unlockedAch[a[0]]).length;
+  ctx.textAlign = 'right';
+  ctx.font = `600 18px ${SERIF}`;
+  ctx.fillStyle = PAPER;
+  ctx.fillText(`${got} / 20 honours`, 1216, 64);
+  ctx.textAlign = 'left';
+  // Career ledger strip.
+  const stats = [
+    ['Matches', career.matches], ['Wins', career.wins], ['Ends won', career.endsWon],
+    ['Stones thrown', career.stonesThrown], ['Takeouts', career.takeouts],
+    ['Fractures', career.fractures], ['Deflections', career.deflections],
+    ['Problems solved', problemStars.filter((v) => v > 0).length],
+  ];
+  roundRect(64, 92, 1152, 58, 10);
+  ctx.fillStyle = 'rgba(18,40,62,0.9)';
+  ctx.fill();
+  ctx.strokeStyle = HAIRLINE;
+  ctx.stroke();
+  stats.forEach(([label, value], i) => {
+    const x = 88 + i * 144;
+    ctx.font = `600 24px ${SERIF}`;
+    ctx.fillStyle = GOLD;
+    ctx.fillText(String(value), x, 122);
+    ctx.font = '600 10.5px system-ui, sans-serif';
+    ctx.fillStyle = MUTED;
+    ctx.fillText(label.toUpperCase(), x, 140);
+  });
+  ACHIEVEMENTS.forEach(([id, name, desc], i) => {
+    const x = 64 + (i % 2) * 584;
+    const y = 168 + Math.floor(i / 2) * 47;
+    const has = !!unlockedAch[id];
+    roundRect(x, y, 568, 40, 8);
+    ctx.fillStyle = has ? 'rgba(216,181,106,0.10)' : 'rgba(18,40,62,0.55)';
+    ctx.fill();
+    ctx.strokeStyle = has ? 'rgba(216,181,106,0.5)' : HAIRLINE;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x + 24, y + 20, 11, 0, Math.PI * 2);
+    ctx.fillStyle = has ? GOLD : 'rgba(226,235,243,0.16)';
+    ctx.fill();
+    ctx.fillStyle = has ? '#071423' : 'rgba(226,235,243,0.5)';
+    ctx.font = '800 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(has ? '★' : '?', x + 24, y + 24.5);
+    ctx.textAlign = 'left';
+    ctx.font = `600 16px ${SERIF}`;
+    ctx.fillStyle = has ? PAPER : 'rgba(226,235,243,0.62)';
+    ctx.fillText(name, x + 48, y + 25);
+    ctx.font = '500 13px system-ui, sans-serif';
+    ctx.fillStyle = MUTED;
+    const nameW = ctx.measureText(name).width;
+    ctx.fillText(`— ${desc}`, x + 58 + nameW + 42, y + 25);
+  });
+  ctx.textAlign = 'center';
+  ctx.font = '500 14px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(226,235,243,0.72)';
+  ctx.fillText('Esc / L back to the ladder', W / 2, 676);
+  ctx.textAlign = 'left';
+}
+function drawAchToast() {
+  if (!achToast || performance.now() > achToast.until) return;
+  const fade = Math.min(
+    clamp((performance.now() - achToast.shownAt) / 300, 0, 1),
+    clamp((achToast.until - performance.now()) / 400, 0, 1));
+  ctx.save();
+  ctx.globalAlpha = fade;
+  const w = 340;
+  const x = W - w - 46;
+  const y = 556;
+  roundRect(x, y, w, 58, 10);
+  ctx.fillStyle = 'rgba(7,19,32,0.92)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(216,181,106,0.8)';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + 30, y + 29, 15, 0, Math.PI * 2);
+  ctx.fillStyle = GOLD;
+  ctx.fill();
+  ctx.fillStyle = '#071423';
+  ctx.font = '800 15px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('★', x + 30, y + 34.5);
+  ctx.textAlign = 'left';
+  ctx.font = '700 10px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(216,181,106,0.9)';
+  ctx.fillText('A C H I E V E M E N T   U N L O C K E D', x + 56, y + 22);
+  ctx.font = `600 18px ${SERIF}`;
+  ctx.fillStyle = PAPER;
+  ctx.fillText(achToast.name, x + 56, y + 45);
+  ctx.restore();
+}
+
 // === Frostline ladder screen ====================================================
 function ladderCardRect(i) {
-  return { x: 64 + (i % 3) * 392, y: 158 + Math.floor(i / 3) * 222, w: 368, h: 204 };
+  return { x: 48 + (i % 4) * 304, y: 122 + Math.floor(i / 4) * 156, w: 288, h: 144 };
 }
 function wrapText(text, x, y, maxWidth, lineHeight) {
   const words = text.split(' ');
@@ -2011,17 +2810,17 @@ function drawLadderScreen() {
   ctx.fillText('Clash', 64 + ctx.measureText('Curl ').width, 74);
   ctx.font = '600 12px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(216,181,106,0.78)';
-  ctx.fillText('F R O S T L I N E    C H A M P I O N S H I P', 66, 104);
+  ctx.fillText('F R O S T L I N E   F R A C T U R E', 66, 104);
   const beatenCount = beaten.filter(Boolean).length;
   ctx.textAlign = 'right';
   ctx.font = `600 17px ${SERIF}`;
   ctx.fillStyle = PAPER;
   ctx.fillText(beatenCount === RIVALS.length
-    ? 'CHAMPION — all six rivals beaten'
+    ? 'CHAMPION — all twelve rivals beaten'
     : `${beatenCount} of ${RIVALS.length} rivals beaten`, 1216, 66);
   ctx.font = '500 15px system-ui, sans-serif';
   ctx.fillStyle = MUTED;
-  ctx.fillText('Six 60-second duels. Beat a rival to unlock the next sheet.', 1216, 92);
+  ctx.fillText('Twelve rivals · 12 ice sheets · 24 problems · 20 achievements', 1216, 92);
   ctx.textAlign = 'left';
   RIVALS.forEach((r, i) => {
     const card = ladderCardRect(i);
@@ -2048,59 +2847,61 @@ function drawLadderScreen() {
     }
     ctx.save();
     if (locked) ctx.globalAlpha = 0.55;
-    // Rank as a quiet serif numeral; a small gold tick once beaten.
-    ctx.fillStyle = beaten[i] ? GOLD : 'rgba(226,235,243,0.45)';
-    ctx.font = `italic 600 26px ${SERIF}`;
+    // Painted portrait, rank numeral, rating — the rival has a face now.
+    drawAvatar(card.x + 40, cy + 42, 27, r, locked);
+    ctx.fillStyle = beaten[i] ? GOLD : 'rgba(226,235,243,0.75)';
+    ctx.font = `italic 600 17px ${SERIF}`;
     ctx.textAlign = 'center';
-    ctx.fillText(String(i + 1), card.x + 34, cy + 44);
+    ctx.fillText(String(i + 1), card.x + 40, cy + 86);
     if (beaten[i]) {
-      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.font = '700 12px system-ui, sans-serif';
       ctx.fillStyle = '#8fbf7f';
-      ctx.fillText('✓', card.x + 34, cy + 64);
+      ctx.fillText('✓', card.x + 40, cy + 102);
     }
     ctx.textAlign = 'left';
     ctx.fillStyle = PAPER;
-    ctx.font = `600 25px ${SERIF}`;
-    if (ctx.measureText(r.name).width > card.w - 158) ctx.font = `600 21px ${SERIF}`;
-    ctx.fillText(r.name, card.x + 66, cy + 36);
+    ctx.font = `600 20px ${SERIF}`;
+    if (ctx.measureText(r.name).width > card.w - 138) ctx.font = `600 17px ${SERIF}`;
+    ctx.fillText(r.name, card.x + 78, cy + 34);
     ctx.fillStyle = 'rgba(216,181,106,0.92)';
     const titleLine = `${r.title} · ${r.style}`;
-    ctx.font = `italic 500 14.5px ${SERIF}`;
-    if (ctx.measureText(titleLine).width > card.w - 158) ctx.font = `italic 500 12.5px ${SERIF}`;
-    ctx.fillText(titleLine, card.x + 66, cy + 58);
+    ctx.font = `italic 500 12.5px ${SERIF}`;
+    if (ctx.measureText(titleLine).width > card.w - 138) ctx.font = `italic 500 11px ${SERIF}`;
+    ctx.fillText(titleLine, card.x + 78, cy + 54);
     ctx.textAlign = 'right';
-    ctx.font = '600 10.5px system-ui, sans-serif';
+    ctx.font = '600 9.5px system-ui, sans-serif';
     ctx.fillStyle = 'rgba(226,235,243,0.50)';
-    ctx.fillText('RATING', card.x + card.w - 20, cy + 28);
-    ctx.font = `600 27px ${SERIF}`;
+    ctx.fillText('RATING', card.x + card.w - 14, cy + 26);
+    ctx.font = `600 23px ${SERIF}`;
     ctx.fillStyle = PAPER;
-    ctx.fillText(String(r.rating), card.x + card.w - 20, cy + 56);
+    ctx.fillText(String(r.rating), card.x + card.w - 14, cy + 50);
     ctx.textAlign = 'left';
-    ctx.font = '600 13.5px system-ui, sans-serif';
+    ctx.font = '600 12px system-ui, sans-serif';
     ctx.fillStyle = 'rgba(238,243,247,0.88)';
-    ctx.fillText(`${r.venue}`, card.x + 24, cy + 88);
+    ctx.fillText(`${r.venue}`, card.x + 78, cy + 74);
     ctx.fillStyle = 'rgba(160,196,226,0.85)';
-    ctx.fillText(`${cardIce.name} ice · friction x${cardIce.friction.toFixed(2)} · curl x${cardIce.curl.toFixed(2)}`,
-      card.x + 24, cy + 110);
-    ctx.font = '500 14px system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(234,244,255,0.72)';
-    wrapText(locked ? cardIce.note : r.bio, card.x + 24, cy + 134, card.w - 48, 19);
+    ctx.fillText(`${cardIce.name} · fr x${cardIce.friction.toFixed(2)} · curl x${cardIce.curl.toFixed(2)}`,
+      card.x + 78, cy + 92);
+    ctx.font = '500 11.5px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(234,244,255,0.68)';
+    const bioText = locked ? cardIce.note : r.bio;
+    ctx.fillText(bioText.length > 47 ? `${bioText.slice(0, 46)}…` : bioText, card.x + 16, cy + 114);
     ctx.restore();
     // Status line.
     ctx.font = '700 11.5px system-ui, sans-serif';
     if (beaten[i]) {
       ctx.fillStyle = '#8fbf7f';
-      ctx.fillText('B E A T E N  —  rematch any time', card.x + 24, cy + card.h - 18);
+      ctx.fillText('B E A T E N  —  rematch any time', card.x + 24, cy + card.h - 8);
     } else if (!locked) {
       ctx.fillStyle = '#d8b56a';
       ctx.fillText(selected ? 'ENTER OR CLICK TO DUEL  →' : 'NEXT UP — ready when you are',
-        card.x + 24, cy + card.h - 18);
+        card.x + 24, cy + card.h - 8);
     } else {
       ctx.fillStyle = 'rgba(234,244,255,0.55)';
-      ctx.fillText(`LOCKED — beat ${RIVALS[i - 1].short} first`, card.x + 24, cy + card.h - 18);
+      ctx.fillText(`LOCKED — beat ${RIVALS[i - 1].short} first`, card.x + 24, cy + card.h - 8);
       // Padlock glyph.
       const lx = card.x + card.w - 40;
-      const ly = cy + card.h - 34;
+      const ly = cy + card.h - 26;
       ctx.strokeStyle = 'rgba(216,181,106,0.55)';
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -2111,13 +2912,30 @@ function drawLadderScreen() {
       ctx.fill();
     }
   });
+  // Mode pills: the problem book and the honours ledger.
+  const solvedCount = problemStars.filter((v) => v > 0).length;
+  const achCount = ACHIEVEMENTS.filter((a) => unlockedAch[a[0]]).length;
+  const pill = (x, label) => {
+    ctx.font = '700 13px system-ui, sans-serif';
+    const w = ctx.measureText(label).width + 44;
+    roundRect(x, 598, w, 34, 17);
+    ctx.fillStyle = 'rgba(7,19,32,0.82)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(216,181,106,0.55)';
+    ctx.stroke();
+    ctx.fillStyle = GOLD;
+    ctx.fillText(label, x + 22, 620);
+    return w;
+  };
+  pill(330, `P — 24 LAST-STONE PROBLEMS (${solvedCount} SOLVED)`);
+  pill(742, `A — 20 ACHIEVEMENTS (${achCount})`);
   ctx.textAlign = 'center';
-  ctx.font = '500 14px system-ui, sans-serif';
+  ctx.font = '500 13.5px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(226,235,243,0.72)';
-  ctx.fillText('Arrow keys select · Enter or click starts the duel · M mute', W / 2, 640);
+  ctx.fillText('Arrow keys select · Enter or click starts the duel · heavy takeouts fracture the ice · M mute', W / 2, 660);
   ctx.font = '400 12.5px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(226,235,243,0.45)';
-  ctx.fillText('In a duel: mouse aims, hold to charge, A/D curl, hold S to sweep, R rematch, L ladder', W / 2, 666);
+  ctx.fillText('In a duel: mouse aims, hold to charge, A/D curl, hold S to sweep, R rematch, L ladder', W / 2, 684);
   ctx.textAlign = 'left';
 }
 function ladderClick(pos) {
@@ -2139,12 +2957,13 @@ function draw() {
     ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
   }
   drawSheet();
-  if (screen === 'ladder') {
+  if (screen !== 'match') {
     ctx.restore();
     drawHud();
     drawTransition();
     return;
   }
+  drawFractures();
   if (turn === 'you' && !busy && !gameOver) predictPath();
   drawAthletes();
   // Small contact shadows where stones touch, so a cluster reads front-to-back
@@ -2174,8 +2993,22 @@ function draw() {
     drawStone({ x: HACK.x, y: HACK.y, team: 'you', spin: curl * 0.7, out: false });
   }
   drawParticles();
-  // Measurement lines belong to the stopped-stone and end phases, not aiming.
+  // Counting stones always wear a thin gold outline once play settles;
+  // full measurement lines belong to the stopped-stone and end phases.
+  if (!moving) {
+    const lying = scoringStones();
+    ctx.save();
+    for (const st of lying.stones) {
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, STONE_R + 4, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(216,181,106,0.65)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   if (gameOver || (analysis && performance.now() < analysis.until)) drawScoringLines();
+  drawHouseCam();
   ctx.restore();
   drawHud();
   drawTransition();
@@ -2215,7 +3048,24 @@ function releaseThrow() {
 canvas.addEventListener('pointermove', (e) => { aim = pointerPos(e); });
 canvas.addEventListener('pointerdown', (e) => {
   aim = pointerPos(e);
-  if (screen === 'ladder') { ladderClick(aim); return; }
+  if (screen === 'ladder') {
+    if (aim.y >= 598 && aim.y <= 632 && aim.x >= 330 && aim.x <= 720) { screen = 'problems'; transitionAt = performance.now(); return; }
+    if (aim.y >= 598 && aim.y <= 632 && aim.x >= 742 && aim.x <= 1030) { screen = 'achievements'; transitionAt = performance.now(); return; }
+    ladderClick(aim);
+    return;
+  }
+  if (screen === 'problems') {
+    for (let i = 0; i < PROBLEMS.length; i++) {
+      const c = problemCardRect(i);
+      if (aim.x >= c.x && aim.x <= c.x + c.w && aim.y >= c.y && aim.y <= c.y + c.h) {
+        problemSel = i;
+        startProblem(i);
+        return;
+      }
+    }
+    return;
+  }
+  if (screen === 'achievements') return;
   beginCharge();
 });
 window.addEventListener('pointerup', releaseThrow);
@@ -2228,9 +3078,11 @@ window.addEventListener('keydown', (e) => {
     };
     if (e.code === 'ArrowLeft') move(-1);
     if (e.code === 'ArrowRight') move(1);
-    if (e.code === 'ArrowUp') move(-3);
-    if (e.code === 'ArrowDown') move(3);
-    if (/^Digit[1-6]$/.test(e.code)) { ladderSel = Number(e.code.slice(5)) - 1; selAt = performance.now(); }
+    if (e.code === 'ArrowUp') move(-4);
+    if (e.code === 'ArrowDown') move(4);
+    if (/^Digit[1-9]$/.test(e.code)) { ladderSel = clamp(Number(e.code.slice(5)) - 1, 0, RIVALS.length - 1); selAt = performance.now(); }
+    if (e.code === 'KeyP') { screen = 'problems'; transitionAt = performance.now(); }
+    if (e.code === 'KeyA') { screen = 'achievements'; transitionAt = performance.now(); }
     if (e.code === 'Enter' || e.code === 'Space') {
       e.preventDefault();
       if (ladderSel < unlockedCount) startMatch(ladderSel);
@@ -2239,7 +3091,28 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyM') { muted = !muted; announceStatus(muted ? 'Sound off.' : 'Sound on.'); }
     return;
   }
+  if (screen === 'problems') {
+    const move = (d) => { problemSel = clamp(problemSel + d, 0, PROBLEMS.length - 1); };
+    if (e.code === 'ArrowLeft') move(-1);
+    if (e.code === 'ArrowRight') move(1);
+    if (e.code === 'ArrowUp') move(-6);
+    if (e.code === 'ArrowDown') move(6);
+    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); startProblem(problemSel); }
+    if (e.code === 'Escape' || e.code === 'KeyL') toLadder();
+    if (e.code === 'KeyM') { muted = !muted; announceStatus(muted ? 'Sound off.' : 'Sound on.'); }
+    return;
+  }
+  if (screen === 'achievements') {
+    if (e.code === 'Escape' || e.code === 'KeyL' || e.code === 'KeyA') toLadder();
+    if (e.code === 'KeyM') { muted = !muted; announceStatus(muted ? 'Sound off.' : 'Sound on.'); }
+    return;
+  }
+  if (e.code === 'KeyP' && mode === 'problem') { screen = 'problems'; transitionAt = performance.now(); return; }
   if (e.code === 'KeyL' || e.code === 'Escape') { toLadder(); return; }
+  if (e.code === 'Enter' && gameOver && mode === 'problem') {
+    if (problemIndex < PROBLEMS.length - 1) startProblem(problemIndex + 1);
+    return;
+  }
   if (e.code === 'Enter' && gameOver && matchResult && matchResult.nextRival) {
     startMatch(rivalIndex + 1);
     return;
@@ -2248,7 +3121,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyD' || e.code === 'ArrowRight') curl = clamp(curl + 0.12, -1, 1);
   if (e.code === 'KeyS' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') sweeping = true;
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) beginCharge(); }
-  if (e.code === 'KeyR') { clearTimeout(endTimer); resetMatch(); }
+  if (e.code === 'KeyR') { clearTimeout(endTimer); if (mode === 'problem') startProblem(problemIndex); else resetMatch(); }
   if (e.code === 'KeyM') { muted = !muted; announceStatus(muted ? 'Sound off.' : 'Sound on.'); }
 });
 window.addEventListener('keyup', (e) => {
@@ -2269,19 +3142,19 @@ function shotScene(name) {
   clearTimeout(endTimer);
   const scene = { start: 'odds', play: 'cover', end: 'champion' }[name] || name;
   if (scene === 'ladder') {
-    beaten = [true, true, true, false, false, false];
-    unlockedCount = 4;
-    ladderSel = 3;
+    beaten = [true, true, true, true, true, false, false, false, false, false, false, false];
+    unlockedCount = 6;
+    ladderSel = 5;
     screen = 'ladder';
     sheetImage = null;
-    announceStatus('Frostline Championship ladder. Choose your rival.');
+    announceStatus('Frostline Fracture ladder. Choose your rival.');
   } else if (scene === 'cover') {
     // Decisive moment vs Marcus Reid on fast ice: end 3, tied 3-3, Marcus
     // counts one with six stones crowding the house, and your hammer stone
     // sliding in under the broom, a metre from the stone it must beat.
-    beaten = [true, true, true, false, false, false];
-    unlockedCount = 4;
-    applyRival(3);
+    beaten = [true, true, true, true, true, true, false, false, false, false, false, false];
+    unlockedCount = 7;
+    applyRival(6);
     screen = 'match';
     score = { you: 3, ai: 3 };
     endScores = [{ you: 2, ai: 0 }, { you: 1, ai: 3 }];
@@ -2311,13 +3184,20 @@ function shotScene(name) {
     }
     spray(slider.x + 30, slider.y + 14, 30, 85);
     spray(HOUSE.x - 14, HOUSE.y + 10, 12, 55, '216,181,106');
+    // Two fracture networks from earlier takeouts: the broken ice is the
+    // signature, so the cover shows it glowing across the house.
+    spawnFracture(HOUSE.x - 60, HOUSE.y - 30, 0.8, 0.6, 260);
+    spawnFracture(HOUSE.x - 150, HOUSE.y + 86, 0.9, -0.4, 220);
+    spawnFracture(HOUSE.x - 300, HOUSE.y - 96, 0.7, 0.7, 245);
+    fractureFlash = null;
+    for (const f of fractures) f.born = performance.now() - 2000;
     announceStatus('Sweep! Beat Marcus\'s stone and the match is yours.');
   } else if (scene === 'odds') {
     // Shot Odds against Yuki Tanaka on keen ice: charging a draw, the Monte
     // Carlo landing cloud pooled around the button.
-    beaten = [true, true, true, true, false, false];
-    unlockedCount = 5;
-    applyRival(4);
+    beaten = [true, true, true, true, true, true, true, true, false, false, false, false];
+    unlockedCount = 9;
+    applyRival(8);
     screen = 'match';
     score = { you: 2, ai: 1 };
     endScores = [{ you: 2, ai: 1 }];
@@ -2330,6 +3210,9 @@ function shotScene(name) {
     placeStone('you', HOUSE.x - 200, HOUSE.y + 64, 0.2); // guard
     placeStone('ai', HOUSE.x - 86, HOUSE.y - 72, 0.9);
     thrown = { you: 2, ai: 2 };
+    spawnFracture(HOUSE.x - 96, HOUSE.y + 20, 0.85, 0.5, 240);
+    fractureFlash = null;
+    for (const f of fractures) f.born = performance.now() - 2000;
     aim = { x: HOUSE.x - 26, y: HOUSE.y - 62 };
     curl = 0.35;
     charging = true;
@@ -2338,9 +3221,9 @@ function shotScene(name) {
   } else if (scene === 'champion') {
     // The trophy frame: Ingrid Halvorsen beaten on championship ice, you lie
     // three, measurement lines on the counting stones, ladder complete.
-    beaten = [true, true, true, true, true, true];
-    unlockedCount = 6;
-    applyRival(5);
+    beaten = RIVALS.map(() => true);
+    unlockedCount = 12;
+    applyRival(11);
     screen = 'match';
     score = { you: 5, ai: 3 };
     endScores = [{ you: 2, ai: 0 }, { you: 0, ai: 3 }, { you: 3, ai: 0 }];
@@ -2353,11 +3236,14 @@ function shotScene(name) {
     placeStone('ai', HOUSE.x + 96, HOUSE.y - 58, 0.9);
     placeStone('ai', HOUSE.x - 64, HOUSE.y - 96, -0.3);
     thrown = { you: 4, ai: 4 };
+    spawnFracture(HOUSE.x - 40, HOUSE.y + 30, 0.8, 0.6, 250);
+    fractureFlash = null;
+    for (const f of fractures) f.born = performance.now() - 2000;
     gameOver = true;
     busy = true;
     matchResult = {
       headline: 'FROSTLINE CHAMPION!',
-      sub: 'You conquered all six rivals. The Frostline trophy is yours.',
+      sub: 'You conquered all twelve rivals. The Frostline trophy is yours.',
       nextRival: null,
     };
     announceStatus('Final score 5–3. Frostline Champion! Press R for a rematch, L for the ladder.');
@@ -2385,7 +3271,7 @@ function loop(now) {
 const shot = params.get('shot');
 loadProgress();
 if (shot) shotScene(shot);
-else announceStatus('Frostline Championship ladder. Choose your rival.');
+else announceStatus('Frostline Fracture ladder. Choose your rival.');
 requestAnimationFrame(loop);
 // Exposed for local play-testing and screenshot verification only.
 window.__curlClash = {
@@ -2412,6 +3298,15 @@ window.__curlClash = {
   get beaten() { return beaten; },
   get ladderSel() { return ladderSel; },
   get muted() { return muted; },
+  get mode() { return mode; },
+  get fractures() { return fractures; },
+  get problemStars() { return problemStars; },
+  get problemResult() { return problemResult; },
+  get unlockedAch() { return unlockedAch; },
+  get career() { return career; },
+  get rivals() { return RIVALS; },
+  get problems() { return PROBLEMS; },
   startMatch,
+  startProblem,
   toLadder,
 };
