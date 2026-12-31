@@ -1,27 +1,29 @@
-// Curl Clash entry point (Node 22, standard library only).
+// Curl Clash — Frostline Championship entry point (Node 22, standard library only).
 //
 // The game itself lives in game/ as plain static files a desktop browser loads
-// offline: a top-down curling duel against an AI skip, four stones each over
-// three ends, real scoring and hammer rotation, mouse aim with a dotted
-// trajectory and ghost-stone preview, hold-to-charge throws, A/D curl control,
-// hold-S sweeping with a brush trail, and an AI that draws, guards, freezes or
-// takes out depending on who sits shot. No library, no assets, no network.
+// offline: a championship ladder of six named rival skips, each defending a
+// home venue on its own ice (friction x0.78-x1.18, curl x0.80-x1.45), played
+// as 60-second duels — four stones each over three ends, real scoring and
+// hammer rotation, mouse aim with a Monte Carlo Shot Odds landing cloud,
+// hold-to-charge throws, A/D curl control, hold-S sweeping, and rival skips
+// who draw, guard, freeze or take out in character. Ladder progress persists
+// in localStorage. No library, no assets, no network.
 //
 // This program hands the entry in: it copies game/ and screenshots/ beside
 // this file to /output and writes /output/dossier.json, the summary the judge
 // reads, with the vendored make.fun library. The first screenshot by name is
-// the cover, so 1-start.jpg leads with a live end, both teams in the house and
-// the aim line drawn.
+// the cover, so 1-cover.jpg leads with the decisive sweeping moment: packed
+// arena, crowded house, match on the line.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 const ENTRY = {
-  title: 'Curl Clash',
-  tagline: 'You vs the AI skip — closest to the button scores.',
-  controls: 'Mouse aim, hold/release throw, A/D curl, hold S sweep, R restart, M mute',
-  format: '4 stones each, 3 ends, real curling scoring, hammer to the loser',
+  title: 'Curl Clash — Frostline Championship',
+  tagline: 'Six rival skips, six sheets of ice, one Frostline trophy.',
+  controls: 'Ladder: arrows + Enter. Duel: mouse aim, hold/release throw, A/D curl, hold S sweep, R rematch, L ladder, M mute',
+  format: '6-rival championship ladder, 6 ice conditions, 60-second duels: 4 stones, 3 ends, real scoring, hammer to the loser',
 } as const;
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
