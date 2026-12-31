@@ -71,16 +71,19 @@ duel owns exactly one graphic.
 
 ## Presentation
 
-A packed indoor championship arena: crowd stands wrapping the sheet on four
-sides, sponsor boards carrying the venue, ice and duel format, spotlight
-cones pooling on the mid-sheet and a centre-ice Frostline logo — with the
-house kept clean so stones always read. Flat-silhouette athletes in team kit
-throw from the hack, sweep beside the sliding stone and skip from beyond the
-house, pointing the line. Granite stones with metal rims, handle posts,
-speckle and elliptical contact shadows; a broadcast scoreboard with the
-rival's name, a three-end scorecard, hammer marker and stones-left pips —
-team colours matched to the stones throughout (coral red for you, gold
-yellow for the rival). All procedural canvas and WebAudio — still no assets.
+A quiet championship arena in one ink-navy family: desaturated crowd
+terraces wrapping the sheet, hairline sponsor boards carrying the venue, ice
+and duel format, liquid sheen bands and flow lines poured into the ice, a
+centre-ice Frostline logo and champagne gold as the single neutral accent —
+serif display type over the broadcast furniture, with the house kept clean so
+stones always read. Flat-silhouette athletes in deep team kit throw from the
+hack, sweep beside the sliding stone and skip from beyond the house, pointing
+the line. Granite stones with polished metal rims, handle posts, speckle and
+elliptical contact shadows; a glass broadcast scoreboard with serif numerals,
+the rival's name, a three-end scorecard, hammer marker and stones-left pips —
+team colours matched to the stones throughout (coral red for you, amber for
+the rival). Panels spring-settle, screens fade, pressed keys travel. All
+procedural canvas and WebAudio — still no assets.
 
 Rules note: this is the short duel rule set — four stones each, three ends,
 closest-stone scoring, hammer to the loser of the end. The free-guard-zone
