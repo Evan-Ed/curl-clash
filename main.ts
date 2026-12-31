@@ -1,13 +1,13 @@
-// Curl Clash — Frostline Championship entry point (Node 22, standard library only).
+// Curl Clash — Frostline Fracture entry point (Node 22, standard library only).
 //
 // The game itself lives in game/ as plain static files a desktop browser loads
-// offline: a championship ladder of six named rival skips, each defending a
-// home venue on its own ice (friction x0.78-x1.18, curl x0.80-x1.45), played
-// as 60-second duels — four stones each over three ends, real scoring and
-// hammer rotation, mouse aim with a Monte Carlo Shot Odds landing cloud,
-// hold-to-charge throws, A/D curl control, hold-S sweeping, and rival skips
-// who draw, guard, freeze or take out in character. Ladder progress persists
-// in localStorage. No library, no assets, no network.
+// offline. Signature rule — Frostline Fracture: heavy takeouts crack the ice
+// and slow stones bend on the cracks. Content: 12 named rival skips on 12 ice
+// conditions (friction x0.72-x1.18, curl x0.80-x1.55), 24 last-stone problems,
+// 20 achievements and a career ledger, played as 60-second duels — four
+// stones each over three ends, real scoring, Monte Carlo Shot Odds with
+// fracture deflection, House Cam inset, procedurally painted rival
+// portraits. Progress persists in localStorage. No assets, no network.
 //
 // This program hands the entry in: it copies game/ and screenshots/ beside
 // this file to /output and writes /output/dossier.json, the summary the judge
@@ -20,10 +20,10 @@
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 const ENTRY = {
-  title: 'Curl Clash — Frostline Championship',
-  tagline: 'Six rival skips, six sheets of ice, one Frostline trophy.',
-  controls: 'Ladder: arrows + Enter. Duel: mouse aim, hold/release throw, A/D curl, hold S sweep, R rematch, L ladder, M mute',
-  format: '6-rival championship ladder, 6 ice conditions, 60-second duels: 4 stones, 3 ends, real scoring, hammer to the loser',
+  title: 'Curl Clash — Frostline Fracture: cracking ice bends slow stones, 12 rival skips, 12 ice conditions, 24 last-stone problems, 20 achievements',
+  tagline: 'Heavy takeouts crack the ice. Slow stones bend on the cracks.',
+  controls: 'Ladder: arrows + Enter, P problems, A achievements. Duel: mouse aim, hold/release throw, A/D curl, hold S sweep, R rematch, L ladder, M mute',
+  format: '12-rival ladder, 12 ice conditions, 24 last-stone problems, 20 achievements, fracture physics, 60-second duels',
 } as const;
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
